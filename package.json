@@ -1,0 +1,7 @@
+{
+  "name": "lineageiq",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix web install --no-audit --no-fund && npm --prefix web run build"
+  }
+}

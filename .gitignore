@@ -1,0 +1,13 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+*.pyc
+web/node_modules/
+.lineageiq_cache/
+.pbi_token_cache.bin
+.lineageiq_cache/
+
+# saved connections (contain secrets)
+connections/
+.env.before-connections

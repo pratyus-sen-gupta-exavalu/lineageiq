@@ -1,0 +1,300 @@
+{
+  "compatibilityLevel": 1567,
+  "model": {
+    "culture": "en-US",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "sourceQueryCulture": "en-US",
+    "tables": [
+      {
+        "name": "Sales",
+        "lineageTag": "762ba38f-4904-5800-a88c-4dbe9c7a3eda",
+        "columns": [
+          {
+            "name": "Order ID",
+            "dataType": "int64",
+            "sourceColumn": "order_id",
+            "summarizeBy": "none",
+            "lineageTag": "fd6a6513-6d27-503e-90bb-bed5ff0626a6"
+          },
+          {
+            "name": "Order Date",
+            "dataType": "dateTime",
+            "sourceColumn": "order_date",
+            "summarizeBy": "none",
+            "lineageTag": "1e74fbb0-8458-59ae-acf3-448e5dc979b2"
+          },
+          {
+            "name": "Customer ID",
+            "dataType": "int64",
+            "sourceColumn": "customer_id",
+            "summarizeBy": "none",
+            "lineageTag": "30ed1f51-d353-5ce3-8135-9aef8489d7cd"
+          },
+          {
+            "name": "Product ID",
+            "dataType": "int64",
+            "sourceColumn": "product_id",
+            "summarizeBy": "none",
+            "lineageTag": "f08b8202-8dfe-5e7d-b25a-8a599eeacfd3"
+          },
+          {
+            "name": "Quantity",
+            "dataType": "int64",
+            "sourceColumn": "quantity",
+            "summarizeBy": "none",
+            "lineageTag": "315decf9-0ba4-5410-acfc-0f46c4105ee3"
+          },
+          {
+            "name": "Revenue",
+            "dataType": "decimal",
+            "sourceColumn": "revenue",
+            "summarizeBy": "none",
+            "lineageTag": "bc96fb82-801b-5d85-90fa-529e32004398",
+            "formatString": "#,0.00"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Revenue",
+            "expression": "SUM(Sales[Revenue])",
+            "formatString": "#,0.00",
+            "lineageTag": "092a5f7a-78ed-5e76-9179-ab9a403cbe8c"
+          },
+          {
+            "name": "Orders",
+            "expression": "DISTINCTCOUNT(Sales[Order ID])",
+            "formatString": "#,0.00",
+            "lineageTag": "3213d3eb-062c-52d3-9868-6e6489bcce7e"
+          },
+          {
+            "name": "Units Sold",
+            "expression": "SUM(Sales[Quantity])",
+            "formatString": "#,0.00",
+            "lineageTag": "ae7a24ab-3376-53f3-9a69-7789d8afd45a"
+          },
+          {
+            "name": "Avg Order Value",
+            "expression": "DIVIDE(SUM(Sales[Revenue]), DISTINCTCOUNT(Sales[Order ID]))",
+            "formatString": "#,0.00",
+            "lineageTag": "99f1ce49-3822-509e-91c3-9dc85667e48c"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales-partition",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Databricks.Catalogs(\"dbc-e0963f29-328d.cloud.databricks.com\", \"/sql/1.0/warehouses/6aec66889da65ac3\", [Catalog=null, Database=null, EnableAutomaticProxyDiscovery=null]),",
+                "    workspace_Database = Source{[Name=\"workspace\",Kind=\"Database\"]}[Data],",
+                "    sales_demo_Schema = workspace_Database{[Name=\"sales_demo\",Kind=\"Schema\"]}[Data],",
+                "    fct_sales_Table = sales_demo_Schema{[Name=\"fct_sales\",Kind=\"Table\"]}[Data]",
+                "in",
+                "    fct_sales_Table"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Customer",
+        "lineageTag": "41edebb8-d100-5c97-8e79-f195ca1d021c",
+        "columns": [
+          {
+            "name": "Customer ID",
+            "dataType": "int64",
+            "sourceColumn": "customer_id",
+            "summarizeBy": "none",
+            "lineageTag": "f3292ce5-1dc2-5aab-81b7-ed2809f7662a"
+          },
+          {
+            "name": "Customer Name",
+            "dataType": "string",
+            "sourceColumn": "customer_name",
+            "summarizeBy": "none",
+            "lineageTag": "ad75491e-7e40-50a5-804e-e4dde75863ee"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "sourceColumn": "region",
+            "summarizeBy": "none",
+            "lineageTag": "4d13483e-7b6a-5076-9a28-dbe85622ba10"
+          },
+          {
+            "name": "Segment",
+            "dataType": "string",
+            "sourceColumn": "customer_segment",
+            "summarizeBy": "none",
+            "lineageTag": "89cd807e-1660-5833-9441-627773784eee"
+          },
+          {
+            "name": "Customer Since",
+            "dataType": "dateTime",
+            "sourceColumn": "customer_since",
+            "summarizeBy": "none",
+            "lineageTag": "57714e8a-b4b8-5e30-b8a1-b0129d156bd3"
+          }
+        ],
+        "measures": [],
+        "partitions": [
+          {
+            "name": "Customer-partition",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Databricks.Catalogs(\"dbc-e0963f29-328d.cloud.databricks.com\", \"/sql/1.0/warehouses/6aec66889da65ac3\", [Catalog=null, Database=null, EnableAutomaticProxyDiscovery=null]),",
+                "    workspace_Database = Source{[Name=\"workspace\",Kind=\"Database\"]}[Data],",
+                "    sales_demo_Schema = workspace_Database{[Name=\"sales_demo\",Kind=\"Schema\"]}[Data],",
+                "    dim_customer_Table = sales_demo_Schema{[Name=\"dim_customer\",Kind=\"Table\"]}[Data]",
+                "in",
+                "    dim_customer_Table"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Product",
+        "lineageTag": "1890f526-b636-50e5-996a-103c3f452bff",
+        "columns": [
+          {
+            "name": "Product ID",
+            "dataType": "int64",
+            "sourceColumn": "product_id",
+            "summarizeBy": "none",
+            "lineageTag": "dd747de9-22be-5457-83f2-7a27fcfecaf3"
+          },
+          {
+            "name": "Product Name",
+            "dataType": "string",
+            "sourceColumn": "product_name",
+            "summarizeBy": "none",
+            "lineageTag": "5e7635d0-ae55-5229-9520-ab7f3287e525"
+          },
+          {
+            "name": "Category",
+            "dataType": "string",
+            "sourceColumn": "category",
+            "summarizeBy": "none",
+            "lineageTag": "5d36e693-c648-5f26-92a9-c8d5f0a4326f"
+          },
+          {
+            "name": "List Price",
+            "dataType": "decimal",
+            "sourceColumn": "list_price",
+            "summarizeBy": "none",
+            "lineageTag": "cd04843a-3bcf-5980-9df5-9139541a0202",
+            "formatString": "#,0.00"
+          }
+        ],
+        "measures": [],
+        "partitions": [
+          {
+            "name": "Product-partition",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Databricks.Catalogs(\"dbc-e0963f29-328d.cloud.databricks.com\", \"/sql/1.0/warehouses/6aec66889da65ac3\", [Catalog=null, Database=null, EnableAutomaticProxyDiscovery=null]),",
+                "    workspace_Database = Source{[Name=\"workspace\",Kind=\"Database\"]}[Data],",
+                "    sales_demo_Schema = workspace_Database{[Name=\"sales_demo\",Kind=\"Schema\"]}[Data],",
+                "    dim_product_Table = sales_demo_Schema{[Name=\"dim_product\",Kind=\"Table\"]}[Data]",
+                "in",
+                "    dim_product_Table"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Segment Revenue",
+        "lineageTag": "1d84db1a-1228-549d-a2d9-2f3ebe20ef4f",
+        "columns": [
+          {
+            "name": "Customer Segment",
+            "dataType": "string",
+            "sourceColumn": "customer_segment",
+            "summarizeBy": "none",
+            "lineageTag": "d2461d08-ea51-563e-bb58-40d93e43dc4b"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "sourceColumn": "region",
+            "summarizeBy": "none",
+            "lineageTag": "12fe548f-67b0-5046-bb61-545b8335140c"
+          },
+          {
+            "name": "Category",
+            "dataType": "string",
+            "sourceColumn": "category",
+            "summarizeBy": "none",
+            "lineageTag": "9a280e60-7035-5e57-89e8-f1ff99507a57"
+          },
+          {
+            "name": "Total Revenue",
+            "dataType": "decimal",
+            "sourceColumn": "total_revenue",
+            "summarizeBy": "none",
+            "lineageTag": "16e2e6fb-8965-5e21-aa64-6a127c4a8b08",
+            "formatString": "#,0.00"
+          },
+          {
+            "name": "Order Count",
+            "dataType": "int64",
+            "sourceColumn": "order_count",
+            "summarizeBy": "none",
+            "lineageTag": "a6d6ecac-291e-5168-922f-1fc9db20ca94"
+          }
+        ],
+        "measures": [],
+        "partitions": [
+          {
+            "name": "Segment Revenue-partition",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = Databricks.Catalogs(\"dbc-e0963f29-328d.cloud.databricks.com\", \"/sql/1.0/warehouses/6aec66889da65ac3\", [Catalog=null, Database=null, EnableAutomaticProxyDiscovery=null]),",
+                "    workspace_Database = Source{[Name=\"workspace\",Kind=\"Database\"]}[Data],",
+                "    sales_demo_Schema = workspace_Database{[Name=\"sales_demo\",Kind=\"Schema\"]}[Data],",
+                "    rpt_revenue_by_segment_Table = sales_demo_Schema{[Name=\"rpt_revenue_by_segment\",Kind=\"Table\"]}[Data]",
+                "in",
+                "    rpt_revenue_by_segment_Table"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "name": "sales-customer",
+        "fromTable": "Sales",
+        "fromColumn": "Customer ID",
+        "toTable": "Customer",
+        "toColumn": "Customer ID"
+      },
+      {
+        "name": "sales-product",
+        "fromTable": "Sales",
+        "fromColumn": "Product ID",
+        "toTable": "Product",
+        "toColumn": "Product ID"
+      }
+    ],
+    "annotations": [
+      {
+        "name": "PBI_QueryOrder",
+        "value": "[\"Sales\", \"Customer\", \"Product\", \"Segment Revenue\"]"
+      }
+    ]
+  }
+}

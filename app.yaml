@@ -1,0 +1,28 @@
+# Databricks Apps: FastAPI backend + built React front end (web/dist).
+# Databricks installs requirements.txt and runs `npm run build` when package.json is at the app root.
+command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]
+env:
+  - name: LINEAGEIQ_MODE
+    value: "databricks"               # demo | databricks
+  - name: LINEAGEIQ_CATALOG
+    value: "main"
+  - name: LINEAGEIQ_SCHEMA
+    value: "lineage_metadata"
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: "sql-warehouse"        # SQL warehouse resource added to the app
+  - name: UC_CATALOGS
+    value: "main"                     # comma-separated catalogs to scan
+  - name: LLM_PROVIDER
+    value: "mosaic"                   # mosaic | openai | gemini | heuristic
+  - name: LLM_MODEL
+    value: "databricks-meta-llama-3-3-70b-instruct"
+  - name: AUTO_THRESHOLD
+    value: "0.90"
+  - name: REVIEW_THRESHOLD
+    value: "0.60"
+  - name: SAMPLE_MATCHING
+    value: "off"
+  - name: SAMPLE_ROWS
+    value: "1000"
+  - name: EXPORT_CONFIG               # Purview qualifiedName templates, Collibra asset-type ids (JSON), see README
+    value: "{}"

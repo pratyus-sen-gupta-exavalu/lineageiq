@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #16191d; --card: #0f1114; --border: #31363d; --border-hi: #4d9de0; --text: #e6e8eb;
+    --muted: #8f969f; --chip: #1c2025; --edge: #6e7681; --edge-hi: #4d9de0; --row-hover: #1a1e23;
+    --row-sel: #15283c; --review: #d29922;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 12px/1.3 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
+  #root { position: relative; width: 100%; height: 100%;
+    background: radial-gradient(ellipse at 50% 40%, #1b1f24 0%, #131619 70%, #101215 100%); }
+  #top { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center;
+    padding: 0 20px; gap: 12px; z-index: 5; pointer-events: none; }
+  #top > * { pointer-events: auto; }
+  #title { font-size: 19px; font-weight: 600; letter-spacing: .1px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  #title .q { font-weight: 600; }
+  .spacer { flex: 1; }
+  .btn { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 4px;
+    padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .btn:hover { border-color: #5a626c; background: #1d2126; }
+  .legend { display: flex; gap: 12px; color: var(--muted); font-size: 11.5px; margin-right: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  #viewport { position: absolute; inset: 0; cursor: grab; }
+  #viewport.dragging { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  svg#edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+  svg#edges path { fill: none; }
+  .klabel { position: absolute; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .card { position: absolute; background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35); overflow: hidden; transition: opacity .15s; }
+  .card.sel { border-color: var(--border-hi); box-shadow: 0 0 0 1px var(--border-hi), 0 2px 10px rgba(0,0,0,.4); }
+  .card.dim, .via.dim, .klabel.dim { opacity: .28; }
+  .hdr { display: flex; align-items: center; gap: 9px; padding: 0 12px; cursor: pointer; }
+  .hdr .ic { width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 4px; display: grid;
+    place-items: center; color: #c9ced4; flex: none; }
+  .hdr .tt { min-width: 0; }
+  .hdr .name { font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hdr .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chips { display: flex; gap: 6px; padding: 0 12px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: var(--chip);
+    border-radius: 3px; padding: 1px 6px; font-size: 10.5px; color: #c9ced4; height: 19px; }
+  .search { margin: 0 10px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--border);
+    border-radius: 4px; padding: 0 8px; color: var(--muted); }
+  .search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text);
+    font: inherit; font-size: 11.5px; height: 24px; }
+  .search:focus-within { border-color: var(--border-hi); }
+  .count { color: var(--muted); font-size: 11px; padding: 0 12px; display: flex; align-items: center; cursor: pointer; }
+  .count:hover { color: var(--text); }
+  .row { display: flex; align-items: center; gap: 9px; padding: 0 12px; cursor: pointer; color: #d5d9de; white-space: nowrap; }
+  .row:hover { background: var(--row-hover); }
+  .row.on { background: var(--row-sel); color: #9ccbf5; }
+  .row.on .ric { color: #9ccbf5; }
+  .row .ric { color: #aab1b9; flex: none; display: grid; place-items: center; }
+  .row .rn { overflow: hidden; text-overflow: ellipsis; }
+  .row .rt { margin-left: auto; color: #6b737c; font-size: 10.5px; padding-left: 8px; }
+  .more { color: #79b8ff; font-size: 11px; padding: 0 12px; display: flex; align-items: center; cursor: pointer; }
+  .empty { color: var(--muted); font-size: 11px; padding: 0 12px; display: flex; align-items: center; font-style: italic; }
+  .plus { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #d7dbe0; color: #111;
+    display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 3px var(--bg); }
+  .plus:hover { background: #fff; }
+  .via { position: absolute; width: 30px; height: 30px; border-radius: 50%; background: #1d2126;
+    border: 1px solid #3a4048; display: grid; place-items: center; color: #d0d5da; cursor: pointer; transition: opacity .15s; }
+  .via:hover { border-color: #6b737c; }
+  .via.sel { border-color: var(--border-hi); color: #9ccbf5; }
+  #controls { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
+  #controls div { width: 30px; height: 30px; background: #1d2126; border: 1px solid var(--border); border-radius: 4px;
+    display: grid; place-items: center; cursor: pointer; color: #d0d5da; }
+  #controls div:hover { border-color: #5a626c; }
+  #hint { position: absolute; left: 20px; bottom: 14px; color: #6b737c; font-size: 11px; z-index: 4; }
+  /* details open: graph keeps the left 75%, the panel takes the right 25% */
+  #panel { position: absolute; top: 56px; right: 0; bottom: 0; width: 25%; min-width: 260px; background: #0f1114;
+    border-left: 1px solid var(--border); z-index: 6; display: none; flex-direction: column; box-sizing: border-box; }
+  #root.split #viewport { right: max(25%, 260px); }
+  #root.split #controls { right: calc(max(25%, 260px) + 14px); }
+  #panel.open { display: flex; }
+  #panel .ph { display: flex; align-items: flex-start; gap: 10px; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+  #panel .ph .tt { flex: 1; min-width: 0; }
+  #panel .ph .name { font-weight: 600; font-size: 14px; word-break: break-all; }
+  #panel .ph .sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; word-break: break-all; }
+  #panel .x { cursor: pointer; color: var(--muted); padding: 2px; }
+  #panel .x:hover { color: var(--text); }
+  #panel .pb { overflow: auto; padding: 10px 14px 14px; }
+  #panel h4 { margin: 12px 0 6px; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  #panel .li { padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; margin-bottom: 6px; background: #13161a; }
+  #panel .li .a { font-size: 12px; word-break: break-all; }
+  #panel .li .b { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  #panel .li.link { cursor: pointer; }
+  #panel .li.link:hover { border-color: #5a626c; }
+  .tag { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10.5px; margin-right: 4px; background: #1f2a1f; color: #7ee787; }
+  .tag.ai { background: #2a2140; color: #d2a8ff; } .tag.rule, .tag.sql-parse { background: #2b2610; color: #e3b341; }
+  .tag.rev { background: #33240b; color: var(--review); }
+  .tag.manual { background: #12301c; color: #56d364; }
+  .tag.card { background: #10283a; color: #79c0ff; font-weight: 600; }
+  #panel .li { position: relative; }
+  #panel .li .rm { position: absolute; right: 6px; top: 6px; color: var(--muted); cursor: pointer; padding: 1px; border-radius: 3px; }
+  #panel .li .rm:hover { color: #ff7b72; background: #2a1517; }
+  #panel .li.has-rm .a { padding-right: 20px; }
+  .ed { display: flex; gap: 6px; margin-bottom: 6px; }
+  .ed input, .ed select, .ed textarea { flex: 1; min-width: 0; background: #13161a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 4px; padding: 5px 7px; font: inherit; font-size: 12px; outline: 0; }
+  .ed input:focus, .ed select:focus, .ed textarea:focus { border-color: var(--border-hi); }
+  .ed select { flex: none; }
+  .btn.pri { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .btn.pri:hover { background: #388bfd; }
+  .btn.sm { padding: 4px 9px; font-size: 11.5px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .note { color: var(--muted); font-size: 11px; margin: -2px 0 8px; }
+  .note a { color: #79b8ff; cursor: pointer; }
+  .msg { font-size: 11.5px; margin: 6px 0; padding: 6px 8px; border-radius: 4px; }
+  .msg.err { background: #2a1517; color: #ff7b72; } .msg.ok { background: #12301c; color: #56d364; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="viewport"><div id="world"><svg id="edges"></svg></div></div>
+  <div id="top">
+    <div id="title"></div>
+    <div class="spacer"></div>
+    <div class="legend" id="legend">
+    </div>
+    <button class="btn" id="expandAll">Expand all</button>
+    <button class="btn" id="collapseAll">Collapse all</button>
+  </div>
+  <div id="panel"></div>
+  <div id="controls">
+    <div id="zin" title="Zoom in"></div><div id="zout" title="Zoom out"></div><div id="zfit" title="Fit to view"></div>
+  </div>
+  <div id="hint">Click a column to trace its lineage · click a table for details · double-click a table to focus on it · + shows more</div>
+</div>
+<script>
+const D = __LINEAGE_DATA__;
+
+const W = 244, LABEL = 18, HEADER = 50, CHIPS = 28, SEARCH = 34, COUNT = 24, ROW = 26, MORE = 24, PADB = 8;
+const MAXROWS = 8, GAPX = 170, GAPY = 46;
+const SYS = D.systems || {};  // system name -> colour, from ui_config.json
+const INFERRED = new Set(D.inferred || []);
+const legend = document.getElementById("legend");
+Object.entries(SYS).forEach(([n, c]) => { const sp = document.createElement("span"); const i = document.createElement("i"); i.className = "dot"; i.style.background = c; sp.append(i, document.createTextNode(n)); legend.append(sp); });
+const P = {
+  table: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M6 6.5v7M10 6.5v7"/>',
+  view: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.5h12"/><path d="M4.6 10.2c1.8-2.3 5-2.3 6.8 0-1.8 2.3-5 2.3-6.8 0z"/>',
+  db: '<ellipse cx="8" cy="4" rx="5" ry="1.8"/><path d="M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8S13 9 13 8"/>',
+  globe: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.1 2.3 2.1 9.7 0 12M8 2c-2.1 2.3-2.1 9.7 0 12"/>',
+  report: '<rect x="2.5" y="2" width="11" height="12" rx="1.5"/><path d="M5.5 11V8.5M8 11V5.5M10.5 11V7"/>',
+  col: '<circle cx="4" cy="3.8" r="1.5"/><circle cx="12" cy="3.8" r="1.5"/><circle cx="8" cy="12.2" r="1.5"/><path d="M4 5.3v1.2c0 1.2.8 2 2 2h4c1.2 0 2-.8 2-2V5.3M8 8.5v2.2"/>',
+  clock: '<circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.4 1.5"/>',
+  measure: '<path d="M11.5 3h-7l4 5-4 5h7"/>',
+  visual: '<path d="M3 13.5V9M8 13.5V3M13 13.5V6.5"/>',
+  dots: '<circle cx="8" cy="3.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="12.5" r="1.1" fill="currentColor" stroke="none"/>',
+  pipeline: '<path d="M2 4.5h3.5l2.5 3.5 2.5-3.5H14M8 8v5"/><circle cx="8" cy="13" r=".9"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>', minus: '<path d="M3.5 8h9"/>',
+  fit: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
+  search: '<circle cx="7" cy="7" r="4.3"/><path d="m10.3 10.3 3.2 3.2"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+};
+function icon(name, size = 14, sw = 1.3) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`;
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+// ── model ─────────────────────────────────────────────────────────────────────
+const cards = new Map(D.cards.map(c => [c.id, c]));
+const owner = new Map(); D.cards.forEach(c => c.cols.forEach(k => owner.set(k.id, c.id)));
+const colById = new Map(); D.cards.forEach(c => c.cols.forEach(k => colById.set(k.id, k)));
+const outL = new Map(), inL = new Map();
+D.cards.forEach(c => { outL.set(c.id, []); inL.set(c.id, []); });
+D.links.forEach(l => { outL.get(l.s).push(l); inL.get(l.t).push(l); });
+const colOut = new Map(), colIn = new Map();
+D.colEdges.forEach(e => { (colOut.get(e.s) || colOut.set(e.s, []).get(e.s)).push(e); (colIn.get(e.t) || colIn.set(e.t, []).get(e.t)).push(e); });
+
+const st = { focus: D.focus, visible: new Set(), expanded: new Set(), showAll: new Set(), search: new Map(),
+             sel: null, k: 1, tx: 0, ty: 0, activeSearch: null };
+
+function resetVisible() {
+  st.visible.clear();
+  if (!st.focus || !cards.has(st.focus)) { cards.forEach((_, id) => st.visible.add(id)); }
+  else {
+    st.visible.add(st.focus);
+    let up = [st.focus], down = [st.focus];
+    for (let d = 0; d < D.depth; d++) {
+      up = up.flatMap(id => inL.get(id).map(l => l.s)); down = down.flatMap(id => outL.get(id).map(l => l.t));
+      up.forEach(id => st.visible.add(id)); down.forEach(id => st.visible.add(id));
+    }
+  }
+  st.expanded = new Set([...st.visible].filter(id => cards.get(id).cols.length && cards.get(id).cols.length <= 12 || id === st.focus));
+}
+
+function visibleCols(c) {
+  const q = (st.search.get(c.id) || "").toLowerCase();
+  return q ? c.cols.filter(k => k.name.toLowerCase().includes(q)) : c.cols;
+}
+function rowsShown(c) {
+  const vc = visibleCols(c);
+  return st.showAll.has(c.id) ? vc : vc.slice(0, MAXROWS);
+}
+function cardH(c) {
+  let h = HEADER + CHIPS;
+  if (c.cols.length) {
+    if (st.expanded.has(c.id)) {
+      const vc = visibleCols(c), shown = rowsShown(c);
+      h += SEARCH + COUNT + Math.max(shown.length, vc.length ? 0 : 1) * ROW + (vc.length > MAXROWS ? MORE : 0);
+    } else h += COUNT;
+  }
+  return h + PADB;
+}
+
+// ── layout: layered, left to right ────────────────────────────────────────────
+let POS = new Map(), VIA = [];
+function layout() {
+  const V = [...st.visible];
+  const L = D.links.filter(l => st.visible.has(l.s) && st.visible.has(l.t));
+  const succ = new Map(V.map(v => [v, []]));
+  L.forEach(l => succ.get(l.s).push(l.t));
+  const state = new Map(), dag = [];
+  const dfs = u => { state.set(u, 1); for (const v of succ.get(u)) { if (state.get(v) === 1) continue; dag.push([u, v]); if (!state.get(v)) dfs(v); } state.set(u, 2); };
+  (st.focus && st.visible.has(st.focus) ? [st.focus, ...V] : V).forEach(v => { if (!state.get(v)) dfs(v); });
+  // undo the focus-first DFS bias by re-running from true sources so back edges are minimal
+  const indeg = new Map(V.map(v => [v, 0])), dsucc = new Map(V.map(v => [v, []])), dpred = new Map(V.map(v => [v, []]));
+  dag.forEach(([u, v]) => { indeg.set(v, indeg.get(v) + 1); dsucc.get(u).push(v); dpred.get(v).push(u); });
+  const layer = new Map(V.map(v => [v, 0])), q = V.filter(v => !indeg.get(v)), deg = new Map(indeg);
+  while (q.length) { const u = q.shift(); for (const v of dsucc.get(u)) { layer.set(v, Math.max(layer.get(v), layer.get(u) + 1)); deg.set(v, deg.get(v) - 1); if (!deg.get(v)) q.push(v); } }
+  V.filter(v => !dpred.get(v).length && dsucc.get(v).length).forEach(v => layer.set(v, Math.min(...dsucc.get(v).map(w => layer.get(w))) - 1));
+  const byL = new Map(); V.forEach(v => { const l = layer.get(v); (byL.get(l) || byL.set(l, []).get(l)).push(v); });
+  const ls = [...byL.keys()].sort((a, b) => a - b);
+  ls.forEach(l => byL.get(l).sort((a, b) => cards.get(a).title.localeCompare(cards.get(b).title)));
+  const idx = () => { const m = new Map(); ls.forEach(l => byL.get(l).forEach((v, i) => m.set(v, i))); return m; };
+  for (let it = 0; it < 8; it++) {
+    const down = it % 2 === 0, order = down ? ls : [...ls].reverse(), m = idx();
+    order.forEach(l => {
+      const bc = v => { const ns = down ? dpred.get(v) : dsucc.get(v); return ns.length ? ns.reduce((s, n) => s + m.get(n), 0) / ns.length : m.get(v); };
+      byL.get(l).sort((a, b) => bc(a) - bc(b));
+    });
+  }
+  POS = new Map();
+  ls.forEach((l, li) => {
+    const vs = byL.get(l), hs = vs.map(v => LABEL + cardH(cards.get(v)));
+    let y = -(hs.reduce((a, b) => a + b, 0) + GAPY * (vs.length - 1)) / 2;
+    vs.forEach((v, i) => { POS.set(v, { x: l * (W + GAPX), y: y + LABEL, h: hs[i] - LABEL }); y += hs[i] + GAPY; });
+  });
+  // transform nodes: one per (target, relationship, label), sitting left of the target like Databricks
+  const groups = new Map();
+  L.forEach(l => { const key = `${l.t}|${l.rel}|${l.label}`; (groups.get(key) || groups.set(key, { t: l.t, rel: l.rel, label: l.label, icon: l.icon, links: [] }).get(key)).links.push(l); });
+  const perTarget = new Map();
+  VIA = [...groups.values()].map(g => {
+    const n = perTarget.get(g.t) || 0; perTarget.set(g.t, n + 1);
+    const p = POS.get(g.t);
+    return { ...g, id: `via:${g.t}|${g.rel}|${g.label}`, x: p.x - GAPX / 2, y: p.y + HEADER / 2 + n * 38 };
+  });
+}
+
+function anchor(colId, side) {
+  const cid = owner.get(colId), c = cards.get(cid), p = POS.get(cid);
+  const x = side === "out" ? p.x + W : p.x;
+  if (st.expanded.has(cid)) {
+    const i = rowsShown(c).findIndex(k => k.id === colId);
+    if (i >= 0) return { x, y: p.y + HEADER + CHIPS + SEARCH + COUNT + i * ROW + ROW / 2 };
+  }
+  return { x, y: p.y + HEADER / 2 };
+}
+function curve(a, b) {
+  const dx = Math.max(36, Math.abs(b.x - a.x) * 0.5);
+  return `M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x},${b.y}`;
+}
+
+// ── selection ─────────────────────────────────────────────────────────────────
+function walk(start, next) { const seen = new Set(), q = [start]; while (q.length) { const u = q.pop(); for (const v of next(u)) if (!seen.has(v)) { seen.add(v); q.push(v); } } return seen; }
+function colTrace(id) {
+  const up = walk(id, u => (colIn.get(u) || []).map(e => e.s)), down = walk(id, u => (colOut.get(u) || []).map(e => e.t));
+  const upS = new Set([...up, id]), downS = new Set([...down, id]);
+  const edges = D.colEdges.filter(e => (upS.has(e.s) && upS.has(e.t)) || (downS.has(e.s) && downS.has(e.t)));
+  return { cols: new Set([...up, ...down, id]), edges };
+}
+function cardTrace(id) {
+  const vis = l => st.visible.has(l.s) && st.visible.has(l.t);
+  const up = walk(id, u => inL.get(u).filter(vis).map(l => l.s)), down = walk(id, u => outL.get(u).filter(vis).map(l => l.t));
+  return new Set([...up, ...down, id]);
+}
+function selectColumn(id) {
+  const tr = colTrace(id);
+  tr.cols.forEach(cid => {
+    const card = owner.get(cid); st.visible.add(card); st.expanded.add(card); st.search.delete(card);
+    if (cards.get(card).cols.findIndex(k => k.id === cid) >= MAXROWS) st.showAll.add(card);
+  });
+  st.sel = { type: "col", id, trace: tr };
+  render();
+}
+
+// ── render ────────────────────────────────────────────────────────────────────
+const world = document.getElementById("world"), svg = document.getElementById("edges");
+const viewport = document.getElementById("viewport");
+function applyT() { world.style.transform = `translate(${st.tx}px,${st.ty}px) scale(${st.k})`; }
+
+function render() {
+  layout();
+  [...world.querySelectorAll(".card,.via,.plus,.klabel")].forEach(n => n.remove());
+  svg.innerHTML = "";
+  const sel = st.sel;
+  const litCards = sel?.type === "card" ? cardTrace(sel.id)
+                 : sel?.type === "col" ? new Set([...sel.trace.cols].map(c => owner.get(c)))
+                 : sel?.type === "via" ? new Set([sel.via.t, ...sel.via.links.map(l => l.s)]) : null;
+  const litCols = sel?.type === "col" ? sel.trace.cols : null;
+  const dim = id => litCards && !litCards.has(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const addPath = (d, color, width, dash, op, title) => {
+    const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); p.setAttribute("stroke", color);
+    p.setAttribute("stroke-width", width); if (dash) p.setAttribute("stroke-dasharray", dash); p.setAttribute("opacity", op);
+    if (title) { const t = document.createElementNS(NS, "title"); t.textContent = title; p.appendChild(t); }
+    svg.appendChild(p);
+  };
+
+  // table-level edges through transform nodes
+  VIA.forEach(v => {
+    const lit = sel && ((sel.type === "card" && litCards.has(v.t) && v.links.some(l => litCards.has(l.s)))
+                     || (sel.type === "via" && sel.via.id === v.id));
+    const faded = sel && !lit;
+    const color = lit && sel.type !== "col" ? "var(--edge-hi)" : "var(--edge)", op = faded ? (sel.type === "col" ? .18 : .22) : .95;
+    v.links.forEach(l => {
+      const s = POS.get(l.s), t = POS.get(l.t);
+      addPath(curve({ x: s.x + W, y: s.y + HEADER / 2 }, { x: v.x - 15, y: v.y }), color, lit && sel.type !== "col" ? 1.8 : 1.15, "", op);
+    });
+    const t = POS.get(v.t);
+    addPath(curve({ x: v.x + 15, y: v.y }, { x: t.x, y: t.y + HEADER / 2 }), color, lit && sel.type !== "col" ? 1.8 : 1.15, "", op);
+  });
+  // column-level edges for the traced column
+  if (sel?.type === "col") sel.trace.edges.forEach(e => {
+    if (!st.visible.has(owner.get(e.s)) || !st.visible.has(owner.get(e.t))) return;
+    const dash = e.review ? "4 3" : INFERRED.has(e.method) ? "5 3" : "";
+    let d;
+    if (owner.get(e.s) === owner.get(e.t)) {  // e.g. a measure derived from a column of the same table
+      const a = anchor(e.s, "out"), b = anchor(e.t, "out"), bulge = 26 + Math.min(40, Math.abs(b.y - a.y) / 3);
+      d = `M${a.x},${a.y} C${a.x + bulge},${a.y} ${b.x + bulge},${b.y} ${b.x},${b.y}`;
+    } else d = curve(anchor(e.s, "out"), anchor(e.t, "in"));
+    addPath(d, e.review ? "var(--review)" : "var(--edge-hi)", 1.8, dash, 1,
+            `${colById.get(e.s).name} → ${colById.get(e.t).name}${e.card && e.card !== "1:1" ? "  (" + e.card + " mapping)" : ""}\n${e.method} · confidence ${e.conf.toFixed(2)}${e.reason ? "\n" + e.reason : ""}`);
+  });
+
+  // transform nodes
+  VIA.forEach(v => {
+    const n = el("div", "via"); n.style.left = (v.x - 15) + "px"; n.style.top = (v.y - 15) + "px";
+    n.innerHTML = icon(v.icon, 15, 1.4); n.title = `${v.label} (${v.links.length} source${v.links.length > 1 ? "s" : ""})`;
+    if (sel?.type === "via" && sel.via.id === v.id) n.classList.add("sel");
+    if (litCards && !(litCards.has(v.t) && v.links.some(l => litCards.has(l.s)))) n.classList.add("dim");
+    n.addEventListener("click", ev => { ev.stopPropagation(); st.sel = { type: "via", via: v }; render(); });
+    world.appendChild(n);
+  });
+
+  // cards
+  st.visible.forEach(id => {
+    const c = cards.get(id), p = POS.get(id);
+    const lab = el("div", "klabel", c.kind); lab.style.left = p.x + "px"; lab.style.top = (p.y - LABEL) + "px";
+    if (dim(id)) lab.classList.add("dim"); world.appendChild(lab);
+
+    const card = el("div", "card"); card.style.left = p.x + "px"; card.style.top = p.y + "px"; card.style.width = W + "px"; card.style.height = p.h + "px";
+    if ((sel?.type === "card" && sel.id === id) || (st.focus === id && !sel)) card.classList.add("sel");
+    if (dim(id)) card.classList.add("dim");
+    card.addEventListener("click", ev => ev.stopPropagation());
+
+    const hdr = el("div", "hdr"); hdr.style.height = HEADER + "px";
+    const ic = el("div", "ic"); ic.innerHTML = icon(c.icon || "table", 15);
+    const tt = el("div", "tt"); tt.appendChild(el("div", "name", c.title)); tt.appendChild(el("div", "sub", c.subtitle));
+    hdr.append(ic, tt); hdr.title = `${c.subtitle ? c.subtitle + "." : ""}${c.title}`;
+    hdr.addEventListener("click", () => { st.sel = { type: "card", id }; render(); });
+    hdr.addEventListener("dblclick", () => { st.focus = id; st.sel = null; resetVisible(); render(); fit(); });
+    card.appendChild(hdr);
+
+    const chips = el("div", "chips"); chips.style.height = CHIPS + "px";
+    const sc = el("span", "chip"); const sd = el("i", "dot"); sd.style.background = SYS[c.system] || "#888";
+    sc.append(sd, document.createTextNode(c.system.toUpperCase().replace(" ", "_")));
+    chips.append(sc, el("span", "chip", c.chip)); card.appendChild(chips);
+
+    if (c.cols.length) {
+      const exp = st.expanded.has(id), vc = visibleCols(c);
+      if (exp) {
+        const sb = el("div", "search"); sb.style.height = (SEARCH - 8) + "px"; sb.style.marginTop = "4px"; sb.style.marginBottom = "4px";
+        sb.innerHTML = icon("search", 12);
+        const inp = el("input"); inp.placeholder = "Search columns..."; inp.value = st.search.get(id) || ""; inp.dataset.card = id;
+        inp.addEventListener("input", () => { st.search.set(id, inp.value); st.activeSearch = { id, pos: inp.selectionStart }; render(); });
+        sb.appendChild(inp); card.appendChild(sb);
+      }
+      const cnt = el("div", "count", exp ? `${vc.length === c.cols.length ? c.cols.length : vc.length + " of " + c.cols.length} ${c.cols.length === 1 ? "column" : "columns"}`
+                                          : `${c.cols.length} ${c.cols.length === 1 ? "column" : "columns"}  ▸`);
+      cnt.style.height = COUNT + "px"; cnt.title = exp ? "Hide columns" : "Show columns";
+      cnt.addEventListener("click", () => { exp ? st.expanded.delete(id) : st.expanded.add(id); render(); });
+      card.appendChild(cnt);
+      if (exp) {
+        const shown = rowsShown(c);
+        if (!vc.length) { const e = el("div", "empty", "No matching columns"); e.style.height = ROW + "px"; card.appendChild(e); }
+        shown.forEach(k => {
+          const r = el("div", "row"); r.style.height = ROW + "px";
+          if (litCols?.has(k.id)) r.classList.add("on");
+          const ri = el("span", "ric"); ri.innerHTML = icon(k.kind === "measure" ? "measure" : k.kind === "visual" ? "visual" : /date|time/i.test(k.dtype) ? "clock" : "col", 13);
+          r.append(ri, el("span", "rn", k.name));
+          if (k.dtype) r.appendChild(el("span", "rt", k.dtype.toLowerCase()));
+          r.title = `${k.name}${k.dtype ? " · " + k.dtype : ""}${k.kind !== "column" ? " · " + k.kind : ""}`;
+          r.addEventListener("click", () => selectColumn(k.id));
+          card.appendChild(r);
+        });
+        if (vc.length > MAXROWS) {
+          const m = el("div", "more", st.showAll.has(id) ? "Show less" : `Show all ${vc.length}`); m.style.height = MORE + "px";
+          m.addEventListener("click", () => { st.showAll.has(id) ? st.showAll.delete(id) : st.showAll.add(id); render(); });
+          card.appendChild(m);
+        }
+      }
+    }
+    world.appendChild(card);
+
+    // + buttons: reveal hidden upstream / downstream assets
+    const hiddenIn = inL.get(id).filter(l => !st.visible.has(l.s)), hiddenOut = outL.get(id).filter(l => !st.visible.has(l.t));
+    [[hiddenIn, p.x - 9, "upstream"], [hiddenOut, p.x + W - 9, "downstream"]].forEach(([hid, x, dir]) => {
+      if (!hid.length) return;
+      const b = el("div", "plus"); b.innerHTML = icon("plus", 11, 2); b.style.left = x + "px"; b.style.top = (p.y + HEADER / 2 - 9) + "px";
+      b.title = `Show ${hid.length} ${dir} asset${hid.length > 1 ? "s" : ""}`;
+      b.addEventListener("click", ev => { ev.stopPropagation(); hid.forEach(l => st.visible.add(dir === "upstream" ? l.s : l.t)); render(); });
+      world.appendChild(b);
+    });
+  });
+
+  if (st.activeSearch) {
+    const inp = world.querySelector(`input[data-card="${CSS.escape(st.activeSearch.id)}"]`);
+    if (inp) { inp.focus(); inp.setSelectionRange(st.activeSearch.pos, st.activeSearch.pos); }
+    st.activeSearch = null;
+  }
+  const f = st.focus && cards.get(st.focus);
+  const title = document.getElementById("title"); title.textContent = "";
+  title.append(document.createTextNode(f ? "Lineage for " : "Lineage: "), el("span", "q", f ? (f.subtitle && f.system !== "Power BI" ? f.subtitle.replace(/^Oracle · /, "") + "." : "") + f.title : "all assets"));
+  renderPanel();
+}
+
+// ── details panel ─────────────────────────────────────────────────────────────
+const panel = document.getElementById("panel");
+function li(a, b, onclick) {
+  const d = el("div", "li" + (onclick ? " link" : "")); d.appendChild(el("div", "a", a));
+  if (b) { const bb = el("div", "b"); typeof b === "string" ? (bb.textContent = b) : bb.append(...b); d.appendChild(bb); }
+  if (onclick) d.addEventListener("click", onclick); return d;
+}
+function tag(method, review) { const t = el("span", "tag " + (review ? "rev" : method), review ? "needs review" : method); return t; }
+function card(e) { return e.card && e.card !== "1:1" ? [el("span", "tag card", e.card)] : []; }
+function edgeLine(e, dir) {
+  const other = dir === "in" ? e.s : e.t, oc = cards.get(owner.get(other));
+  const d = li(`${oc.title}.${colById.get(other).name}`,
+            [...card(e), tag(e.method, e.review), document.createTextNode(`confidence ${e.conf.toFixed(2)}${e.reason ? " · " + e.reason : ""}`)],
+            () => selectColumn(other));
+  if (D.editable) {
+    const rm = el("span", "rm"); rm.innerHTML = icon("close", 12, 1.7);
+    rm.title = e.method === "manual" ? "Remove this manual link" : "Remove this link (kept removed after refreshes; you can restore it)";
+    rm.addEventListener("click", ev => { ev.stopPropagation(); edit("DELETE", `edits/link?source=${encodeURIComponent(e.s)}&target=${encodeURIComponent(e.t)}`, null, "Link removed"); });
+    d.classList.add("has-rm"); d.appendChild(rm);
+  }
+  return d;
+}
+
+// ── editing (manual links and names, saved by the API and kept across refreshes) ──
+const OV = D.overrides || [];
+const SAVE_KEY = "lineageiq.graph.state";
+let flash = null;  // {text, ok} shown in the panel after a reload
+function api(path) { return new URL(`../${path}`, location.href).toString(); }  // the page is served at /api/view/html
+async function edit(method, path, body, okText) {
+  const busy = panel.querySelectorAll("button, input, select, textarea"); busy.forEach(b => b.disabled = true);
+  try {
+    const r = await fetch(api(path), { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
+    sessionStorage.setItem(SAVE_KEY, JSON.stringify({ sel: st.sel?.type === "col" ? st.sel.id : null, focus: st.focus,
+      k: st.k, tx: st.tx, ty: st.ty, visible: [...st.visible], expanded: [...st.expanded], flash: okText }));
+    location.reload();
+  } catch (err) {
+    busy.forEach(b => b.disabled = false);
+    flash = { text: String(err.message || err), ok: false }; renderPanel();
+  }
+}
+function colLabel(id) { const c = cards.get(owner.get(id)); return `${c.title}.${colById.get(id).name}`; }
+function editor(pb, id) {
+  const k = colById.get(id);
+  // rename
+  pb.appendChild(el("h4", null, "Name"));
+  const rn = OV.find(o => o.kind === "rename" && o.node_id === id);
+  const row = el("div", "ed"), inp = el("input"); inp.value = k.name; inp.maxLength = 200; inp.setAttribute("aria-label", "Column name");
+  const save = el("button", "btn sm pri", "Rename");
+  const doRename = () => { const v = inp.value.trim(); if (v && v !== k.name) edit("PUT", `edits/name?node=${encodeURIComponent(id)}`, { name: v }, "Renamed"); };
+  save.addEventListener("click", doRename); inp.addEventListener("keydown", ev => { if (ev.key === "Enter") doRename(); });
+  row.append(inp, save); pb.appendChild(row);
+  const n = el("div", "note");
+  if (rn) {
+    n.append(document.createTextNode(`Renamed from ${rn.note} · `));
+    const a = el("a", null, "Reset"); a.addEventListener("click", () => edit("DELETE", `edits/${rn.override_id}`, null, "Name reset")); n.appendChild(a);
+  } else n.textContent = "Changes the name shown in LineageIQ only; the column in the source system is not renamed.";
+  pb.appendChild(n);
+
+  // add a link
+  pb.appendChild(el("h4", null, "Add a link"));
+  const r1 = el("div", "ed"), dir = el("select");
+  [["in", "Comes from"], ["out", "Feeds"]].forEach(([v, t]) => { const o = el("option", null, t); o.value = v; dir.appendChild(o); });
+  const other = el("input"); other.placeholder = "Search a column (table.column)"; other.setAttribute("list", "liq-cols");
+  r1.append(dir, other); pb.appendChild(r1);
+  let dl = document.getElementById("liq-cols");
+  if (!dl) {
+    dl = el("datalist"); dl.id = "liq-cols";
+    D.cards.forEach(c => c.cols.forEach(col => { const o = el("option"); o.value = `${c.title}.${col.name}`; o.label = `${c.system} · ${c.subtitle}`; dl.appendChild(o); }));
+    document.body.appendChild(dl);
+  }
+  const r2 = el("div", "ed"), why = el("input"); why.placeholder = "Reason (optional)"; why.maxLength = 500;
+  const add = el("button", "btn sm pri", "Add link"); r2.append(why, add); pb.appendChild(r2);
+  add.addEventListener("click", () => {
+    const want = other.value.trim().toLowerCase();
+    const hits = [...colById.keys()].filter(cid => cid !== id && colLabel(cid).toLowerCase() === want);
+    if (hits.length !== 1) { flash = { text: hits.length ? "That name matches more than one column; pick it from the list." : "Pick a column from the list.", ok: false }; renderPanel(); return; }
+    const [s, t] = dir.value === "in" ? [hits[0], id] : [id, hits[0]];
+    edit("POST", "edits/link", { source: s, target: t, note: why.value.trim() }, "Link added");
+  });
+
+  // removed links can be restored
+  const gone = OV.filter(o => o.kind === "remove_link" && (o.source_node === id || o.target_node === id) && colById.has(o.source_node) && colById.has(o.target_node));
+  if (gone.length) {
+    pb.appendChild(el("h4", null, `Removed links (${gone.length})`));
+    gone.forEach(o => {
+      const d = li(o.source_node === id ? `→ ${colLabel(o.target_node)}` : `← ${colLabel(o.source_node)}`, `removed ${o.updated_at.replace("T", " ").slice(0, 16)}`);
+      const b = el("button", "btn sm", "Restore"); b.style.marginTop = "6px";
+      b.addEventListener("click", ev => { ev.stopPropagation(); edit("DELETE", `edits/${o.override_id}`, null, "Link restored"); });
+      d.appendChild(b); pb.appendChild(d);
+    });
+  }
+}
+function renderPanel() {
+  const sel = st.sel; panel.textContent = "";
+  document.getElementById("root").classList.toggle("split", !!sel);
+  if (!sel) { panel.classList.remove("open"); return; }
+  panel.classList.add("open");
+  const ph = el("div", "ph"), tt = el("div", "tt"), pb = el("div", "pb");
+  const x = el("div", "x"); x.innerHTML = icon("close", 14, 1.6); x.addEventListener("click", () => { st.sel = null; render(); });
+  if (sel.type === "card") {
+    const c = cards.get(sel.id);
+    tt.append(el("div", "name", c.title), el("div", "sub", `${c.kind} · ${c.subtitle}`));
+    const ups = inL.get(c.id), downs = outL.get(c.id);
+    pb.appendChild(el("h4", null, `Upstream (${ups.length})`));
+    if (!ups.length) pb.appendChild(el("div", "b", "None found"));
+    ups.forEach(l => { const s = cards.get(l.s); pb.appendChild(li(s.title, `${s.kind} · via ${l.label}`, () => { st.visible.add(l.s); st.sel = { type: "card", id: l.s }; render(); })); });
+    pb.appendChild(el("h4", null, `Downstream (${downs.length})`));
+    if (!downs.length) pb.appendChild(el("div", "b", "None found"));
+    downs.forEach(l => { const t = cards.get(l.t); pb.appendChild(li(t.title, `${t.kind} · via ${l.label}`, () => { st.visible.add(l.t); st.sel = { type: "card", id: l.t }; render(); })); });
+    if (c.cols.length) { pb.appendChild(el("h4", null, `Columns (${c.cols.length})`)); pb.appendChild(el("div", "b", "Click a column in the card to trace its lineage.")); }
+  } else if (sel.type === "col") {
+    const k = colById.get(sel.id), c = cards.get(owner.get(sel.id));
+    tt.append(el("div", "name", k.name), el("div", "sub", `${k.kind}${k.dtype ? " · " + k.dtype : ""} · ${c.title} (${c.system})`));
+    const ins = colIn.get(sel.id) || [], outs = colOut.get(sel.id) || [];
+    pb.appendChild(el("h4", null, `Comes from (${ins.length})`));
+    if (!ins.length) pb.appendChild(el("div", "b", "No upstream column found"));
+    ins.forEach(e => pb.appendChild(edgeLine(e, "in")));
+    pb.appendChild(el("h4", null, `Feeds (${outs.length})`));
+    if (!outs.length) pb.appendChild(el("div", "b", "No downstream column found"));
+    outs.forEach(e => pb.appendChild(edgeLine(e, "out")));
+    pb.appendChild(el("h4", null, "Full trace"));
+    pb.appendChild(el("div", "b", `${sel.trace.cols.size - 1} related column(s) in ${new Set([...sel.trace.cols].map(c => owner.get(c))).size} asset(s), highlighted in the graph.`));
+    if (D.editable) editor(pb, sel.id);
+  } else {
+    const v = sel.via, t = cards.get(v.t);
+    tt.append(el("div", "name", v.label), el("div", "sub", `${v.rel.replace("_", " ").toLowerCase()} → ${t.title}`));
+    pb.appendChild(el("h4", null, "Sources"));
+    v.links.forEach(l => pb.appendChild(li(cards.get(l.s).title, cards.get(l.s).kind)));
+    const srcs = new Set(v.links.map(l => l.s));
+    const maps = D.colEdges.filter(e => srcs.has(owner.get(e.s)) && owner.get(e.t) === v.t);
+    pb.appendChild(el("h4", null, `Column mappings (${maps.length})`));
+    if (!maps.length) pb.appendChild(el("div", "b", "Table-level link only"));
+    maps.forEach(e => pb.appendChild(li(`${colById.get(e.s).name} → ${colById.get(e.t).name}`,
+      [...card(e), tag(e.method, e.review), document.createTextNode(`confidence ${e.conf.toFixed(2)}${e.reason ? " · " + e.reason : ""}`)], () => selectColumn(e.t))));
+  }
+  if (flash) { const m = el("div", "msg " + (flash.ok ? "ok" : "err"), flash.text); pb.prepend(m); flash = null; }
+  ph.append(tt, x); panel.append(ph, pb);
+}
+
+// ── pan / zoom ────────────────────────────────────────────────────────────────
+function bbox() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  POS.forEach(p => { x0 = Math.min(x0, p.x - 20); y0 = Math.min(y0, p.y - LABEL); x1 = Math.max(x1, p.x + W + 20); y1 = Math.max(y1, p.y + p.h); });
+  VIA.forEach(v => { x0 = Math.min(x0, v.x - 20); x1 = Math.max(x1, v.x + 20); });
+  return { x0, y0, x1, y1 };
+}
+function fit() {
+  if (!POS.size) return;
+  const b = bbox(), vw = viewport.clientWidth, vh = viewport.clientHeight - 70;
+  st.k = Math.min(1.15, Math.max(0.25, Math.min((vw - 60) / (b.x1 - b.x0), (vh - 40) / (b.y1 - b.y0))));
+  st.tx = (vw - (b.x1 - b.x0) * st.k) / 2 - b.x0 * st.k;
+  st.ty = 70 + (vh - (b.y1 - b.y0) * st.k) / 2 - b.y0 * st.k;
+  applyT();
+}
+function zoomAt(f, cx, cy) {
+  const k = Math.min(2.5, Math.max(0.2, st.k * f)); f = k / st.k;
+  st.tx = cx - (cx - st.tx) * f; st.ty = cy - (cy - st.ty) * f; st.k = k; applyT();
+}
+let drag = null;
+viewport.addEventListener("mousedown", e => { if (e.button !== 0 || e.target.closest(".card,.via,.plus")) return; drag = { x: e.clientX, y: e.clientY, tx: st.tx, ty: st.ty, moved: false }; viewport.classList.add("dragging"); });
+window.addEventListener("mousemove", e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; st.tx = drag.tx + dx; st.ty = drag.ty + dy; applyT(); });
+window.addEventListener("mouseup", () => { if (drag && !drag.moved && st.sel) { st.sel = null; render(); } drag = null; viewport.classList.remove("dragging"); });
+viewport.addEventListener("wheel", e => { e.preventDefault(); const r = viewport.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+document.getElementById("zin").innerHTML = icon("plus", 14, 1.6);
+document.getElementById("zout").innerHTML = icon("minus", 14, 1.6);
+document.getElementById("zfit").innerHTML = icon("fit", 14, 1.5);
+document.getElementById("zin").onclick = () => zoomAt(1.2, viewport.clientWidth / 2, viewport.clientHeight / 2);
+document.getElementById("zout").onclick = () => zoomAt(1 / 1.2, viewport.clientWidth / 2, viewport.clientHeight / 2);
+document.getElementById("zfit").onclick = fit;
+document.getElementById("expandAll").onclick = () => { st.visible.forEach(id => cards.get(id).cols.length && st.expanded.add(id)); render(); fit(); };
+document.getElementById("collapseAll").onclick = () => { st.expanded.clear(); st.showAll.clear(); render(); fit(); };
+
+if (!D.cards.length) {
+  document.getElementById("root").appendChild(el("div", "empty-msg"));
+  const m = el("div", null, "No assets to show yet. Run a refresh after connecting your sources."); m.id = "empty";
+  document.getElementById("root").appendChild(m);
+} else {
+  resetVisible(); render(); fit();
+  const saved = (() => { try { return JSON.parse(sessionStorage.getItem(SAVE_KEY) || "null"); } catch (_) { return null; } })();
+  sessionStorage.removeItem(SAVE_KEY);
+  if (saved && saved.focus === st.focus) {
+    saved.visible.filter(id => cards.has(id)).forEach(id => st.visible.add(id));
+    saved.expanded.filter(id => cards.has(id)).forEach(id => st.expanded.add(id));
+    st.k = saved.k; st.tx = saved.tx; st.ty = saved.ty; applyT();
+    if (saved.flash) flash = { text: saved.flash, ok: true };
+    if (saved.sel && colById.has(saved.sel)) selectColumn(saved.sel); else render();
+  }
+}
+window.addEventListener("resize", fit);
+</script>
+</body>
+</html>

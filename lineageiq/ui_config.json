@@ -1,0 +1,172 @@
+{
+  "app": {
+    "name": "LineageIQ",
+    "tagline": "Oracle → Databricks → Power BI · Tableau · other BI tools",
+    "version": "1.1.0"
+  },
+  "systems": [
+    {
+      "name": "Oracle",
+      "color": "#38BDF8",
+      "order": 0,
+      "impact_start": true
+    },
+    {
+      "name": "Databricks",
+      "color": "#FF3621",
+      "order": 1
+    },
+    {
+      "name": "Power BI",
+      "color": "#F2C811",
+      "order": 2
+    },
+    {
+      "name": "Tableau",
+      "color": "#E97627",
+      "order": 3
+    },
+    {
+      "name": "Other",
+      "color": "#A78BFA",
+      "order": 4
+    }
+  ],
+  "methods": [
+    {
+      "id": "declared",
+      "label": "Declared in Unity Catalog / source",
+      "color": "#475569",
+      "inferred": false
+    },
+    {
+      "id": "exact",
+      "label": "Exact name",
+      "color": "#0f766e",
+      "inferred": false
+    },
+    {
+      "id": "expression",
+      "label": "Expression",
+      "color": "#0891b2",
+      "inferred": false
+    },
+    {
+      "id": "rule",
+      "label": "Name and type rule",
+      "color": "#2563eb",
+      "inferred": true
+    },
+    {
+      "id": "sql-parse",
+      "label": "SQL parse",
+      "color": "#7c3aed",
+      "inferred": true
+    },
+    {
+      "id": "ai",
+      "label": "AI",
+      "color": "#d97706",
+      "inferred": true
+    },
+    {
+      "id": "data",
+      "label": "Sample data",
+      "color": "#db2777",
+      "inferred": true
+    },
+    {
+      "id": "manual",
+      "label": "Added manually",
+      "color": "#16a34a",
+      "inferred": false
+    }
+  ],
+  "impact_node_types": [
+    "pbi_visual",
+    "pbi_measure",
+    "pbi_column",
+    "bi_column"
+  ],
+  "graph": {
+    "default_hops": 1,
+    "hop_options": [
+      1,
+      2,
+      3,
+      99
+    ],
+    "height": 760
+  },
+  "confidence_bands": {
+    "high": 0.85,
+    "mid": 0.7
+  },
+  "refresh_poll_ms": 1500,
+  "refresh_workers": 4,
+  "fallback_color": "#64748b",
+  "setting_choices": {
+    "LINEAGEIQ_MODE": [
+      "databricks",
+      "demo"
+    ],
+    "PBI_COLLECTOR": [
+      "native",
+      "sourceiq",
+      "sourceiq-json",
+      "pbip",
+      "fabric"
+    ],
+    "SAMPLE_MATCHING": [
+      "off",
+      "on"
+    ]
+  },
+  "setting_ranges": {
+    "AUTO_THRESHOLD": [
+      0.5,
+      1.0,
+      0.01
+    ],
+    "REVIEW_THRESHOLD": [
+      0.0,
+      1.0,
+      0.01
+    ],
+    "SAMPLE_ROWS": [
+      100,
+      100000,
+      100
+    ]
+  },
+  "pairs": [
+    {
+      "id": "oracle-databricks",
+      "source": "Oracle",
+      "target": "Databricks",
+      "label": "Oracle → Databricks (Unity Catalog)",
+      "description": "Oracle tables and the Unity Catalog tables they are ingested into. Non-UC to UC: the stitching step that matters most."
+    },
+    {
+      "id": "databricks-powerbi",
+      "source": "Databricks",
+      "target": "Power BI",
+      "label": "Databricks → Power BI",
+      "description": "Unity Catalog tables and views and the Power BI semantic-model tables that import them. Adds Power BI as the third system."
+    },
+    {
+      "id": "databricks-tableau",
+      "source": "Databricks",
+      "target": "Tableau",
+      "label": "Databricks → Tableau",
+      "description": "Unity Catalog tables and the Tableau data sources (published or embedded in workbooks) that read them."
+    },
+    {
+      "id": "databricks-other",
+      "source": "Databricks",
+      "target": "Other",
+      "label": "Databricks → Other",
+      "description": "Any other BI or downstream tool, described in a metadata file (Settings → Other system)."
+    }
+  ]
+}

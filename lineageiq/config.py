@@ -1,0 +1,123 @@
+"""Runtime configuration, read from environment variables (see app.yaml)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from dataclasses import dataclass, field
+
+try:  # local runs read secrets and settings from .env; real env vars (e.g. app.yaml) win
+    from dotenv import load_dotenv
+
+    load_dotenv(override=False)
+except ImportError:
+    pass
+
+
+def _f(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def _json_env(name: str) -> dict:
+    import json
+
+    try:
+        v = json.loads(os.environ.get(name, "") or "{}")
+        return v if isinstance(v, dict) else {}
+    except ValueError:
+        return {}
+
+
+@dataclass
+class Config:
+    mode: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_MODE", "demo"))  # demo | databricks
+    catalog: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_CATALOG", "main"))
+    schema: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_SCHEMA", "lineage_metadata"))
+    warehouse_id: str = field(default_factory=lambda: os.environ.get("DATABRICKS_WAREHOUSE_ID", ""))
+    # LLM: mosaic | openai | gemini | heuristic
+    llm_provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "heuristic"))
+    llm_model: str = field(default_factory=lambda: os.environ.get("LLM_MODEL", ""))
+    auto_threshold: float = field(default_factory=lambda: _f("AUTO_THRESHOLD", 0.90))
+    review_threshold: float = field(default_factory=lambda: _f("REVIEW_THRESHOLD", 0.60))
+    # Oracle (collector job only)
+    oracle_dsn: str = field(default_factory=lambda: os.environ.get("ORACLE_DSN", ""))
+    oracle_user: str = field(default_factory=lambda: os.environ.get("ORACLE_USER", ""))
+    oracle_password: str = field(default_factory=lambda: os.environ.get("ORACLE_PASSWORD", ""))
+    oracle_schemas: list[str] = field(
+        default_factory=lambda: [s for s in os.environ.get("ORACLE_SCHEMAS", "").split(",") if s]
+    )
+    # any other source database (PostgreSQL, MySQL, SQL Server, ...) through SQLAlchemy, used when Oracle is not set
+    srcdb_engine: str = field(default_factory=lambda: os.environ.get("SRCDB_ENGINE", ""))
+    srcdb_url: str = field(default_factory=lambda: os.environ.get("SRCDB_URL", ""))
+    srcdb_host: str = field(default_factory=lambda: os.environ.get("SRCDB_HOST", ""))
+    srcdb_port: str = field(default_factory=lambda: os.environ.get("SRCDB_PORT", ""))
+    srcdb_database: str = field(default_factory=lambda: os.environ.get("SRCDB_DATABASE", ""))
+    srcdb_user: str = field(default_factory=lambda: os.environ.get("SRCDB_USER", ""))
+    srcdb_password: str = field(default_factory=lambda: os.environ.get("SRCDB_PASSWORD", ""))
+    srcdb_schemas: list[str] = field(default_factory=lambda: [s.strip() for s in os.environ.get("SRCDB_SCHEMAS", "").split(",") if s.strip()])
+    # Power BI (service principal)
+    pbi_tenant_id: str = field(default_factory=lambda: os.environ.get("PBI_TENANT_ID", ""))
+    pbi_client_id: str = field(default_factory=lambda: os.environ.get("PBI_CLIENT_ID", ""))
+    pbi_client_secret: str = field(default_factory=lambda: os.environ.get("PBI_CLIENT_SECRET", ""))
+    # Power BI collector: native | sourceiq (runs Source IQ's extractor) | sourceiq-json (saved sheets)
+    pbi_collector: str = field(default_factory=lambda: os.environ.get("PBI_COLLECTOR", "native"))
+    # pbip collector: a Power BI Project folder (*.SemanticModel + *.Report) read from disk
+    # Tableau (personal access token + Metadata API), or a metadata file exported from it
+    tableau_server: str = field(default_factory=lambda: os.environ.get("TABLEAU_SERVER", ""))
+    tableau_site: str = field(default_factory=lambda: os.environ.get("TABLEAU_SITE", ""))
+    tableau_pat_name: str = field(default_factory=lambda: os.environ.get("TABLEAU_PAT_NAME", ""))
+    tableau_pat_secret: str = field(default_factory=lambda: os.environ.get("TABLEAU_PAT_SECRET", ""))
+    tableau_file: str = field(default_factory=lambda: os.environ.get("TABLEAU_FILE", ""))
+    # any other BI / downstream tool, described in a metadata file (see collectors/bi_file.py)
+    other_name: str = field(default_factory=lambda: os.environ.get("OTHER_SYSTEM_NAME", "") or "Other")
+    other_file: str = field(default_factory=lambda: os.environ.get("OTHER_METADATA_FILE", ""))
+    # local copy of the lineage tables (opens the app without waiting for the SQL warehouse); "off" disables
+    # "off" (the default): metadata is saved in Databricks only, no local copy. A folder path keeps a Parquet copy
+    # there so the app opens without waiting for the SQL warehouse.
+    cache_dir: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_CACHE_DIR", "off"))
+    pbip_path: str = field(default_factory=lambda: os.environ.get("PBIP_PATH", ""))
+    # Oracle -> landing table mapping kept in a CSV, for sources Lakeflow Connect does not ingest (or cannot be read)
+    ingestion_mapping_file: str = field(default_factory=lambda: os.environ.get("INGESTION_MAPPING_FILE", ""))
+    sourceiq_path: str = field(default_factory=lambda: os.environ.get("SOURCEIQ_PATH", ""))
+    sourceiq_json: list[str] = field(
+        default_factory=lambda: [s for s in os.environ.get("SOURCEIQ_JSON", "").split(os.pathsep) if s]
+    )
+    pbi_workspaces: list[str] = field(
+        default_factory=lambda: [s for s in os.environ.get("PBI_WORKSPACES", "").split(",") if s]
+    )
+    # the Unity Catalog the lineage works in: its information_schema and lineage are read (one per connection)
+    uc_catalogs: list[str] = field(
+        default_factory=lambda: [s for s in (os.environ.get("UC_CATALOGS") or os.environ.get("LINEAGEIQ_CATALOG", "main")).split(",") if s]
+    )
+    # sample-data matching (reads a few rows per column; off by default)
+    sample_matching: bool = field(default_factory=lambda: os.environ.get("SAMPLE_MATCHING", "off").lower() in ("on", "true", "1"))
+    sample_rows: int = field(default_factory=lambda: int(_f("SAMPLE_ROWS", 1000)))
+    sample_exclude: list[str] = field(
+        default_factory=lambda: [s for s in os.environ.get("SAMPLE_EXCLUDE", "").split(",") if s]
+    )
+    # parallel workers for reading/writing metadata tables
+    workers: int = field(default_factory=lambda: int(_f("LINEAGEIQ_WORKERS", 4)))
+    # export settings (Purview qualifiedName templates, Collibra asset-type ids): JSON string, see README
+    export_config: dict = field(default_factory=lambda: _json_env("EXPORT_CONFIG"))
+
+    @property
+    def has_source(self) -> bool:
+        """A source database is set up: Oracle, or another SQL database."""
+        return bool(self.oracle_dsn or self.srcdb_url or self.srcdb_host)
+
+    @property
+    def source_name(self) -> str:
+        """Name of the source system in the lineage: Oracle, or the label of the other database engine."""
+        if self.oracle_dsn or not (self.srcdb_url or self.srcdb_host):
+            return "Oracle"
+        from .collectors.sqlsource import label
+
+        eng = self.srcdb_engine or (self.srcdb_url.split(":", 1)[0].split("+", 1)[0] if self.srcdb_url else "")
+        return label(eng) if eng else "Database"
+
+    def srcdb_values(self) -> dict[str, str]:
+        return {"SRCDB_ENGINE": self.srcdb_engine, "SRCDB_URL": self.srcdb_url, "SRCDB_HOST": self.srcdb_host, "SRCDB_PORT": self.srcdb_port,
+                "SRCDB_DATABASE": self.srcdb_database, "SRCDB_USER": self.srcdb_user, "SRCDB_PASSWORD": self.srcdb_password}

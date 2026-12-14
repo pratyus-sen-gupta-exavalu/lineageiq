@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 20% 98%; --foreground: 224 30% 12%;
+    --card: 0 0% 100%; --card-foreground: 224 30% 12%;
+    --primary: 224 40% 16%; --primary-foreground: 210 40% 98%;
+    --secondary: 220 16% 94%; --secondary-foreground: 224 30% 16%;
+    --muted: 220 16% 95%; --muted-foreground: 220 9% 42%;
+    --accent: 220 18% 93%; --accent-foreground: 224 30% 16%;
+    --destructive: 0 72% 51%; --destructive-foreground: 0 0% 98%;
+    --border: 220 14% 89%; --input: 220 14% 86%; --ring: 224 40% 30%; --radius: 0.6rem;
+  }
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+}
+.react-flow__attribution { display: none; }

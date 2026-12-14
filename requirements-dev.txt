@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest
+httpx
+playwright
+streamlit>=1.50   # only for the legacy app.py

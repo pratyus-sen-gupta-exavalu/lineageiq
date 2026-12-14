@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+reportlab>=4.0
+pandas
+networkx
+sqlglot
+databricks-sdk
+databricks-sql-connector
+openai
+msal
+requests
+oracledb
