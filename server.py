@@ -207,6 +207,16 @@ def activate_connection(cid: str):
     return {"active": cid, "status": svc.status()}
 
 
+@app.post("/api/connections/schemas", tags=["connections"], summary="Schema names of a connection's Unity Catalog (for the schema picker)")
+def connection_schemas(body: SettingsUpdate | None = None, connection: str | None = None):
+    try:
+        return {"schemas": _con(CON.schemas, body.values if body else {}, connection)}
+    except HTTPException:
+        raise
+    except Exception as e:  # warehouse asleep, bad token ...
+        raise HTTPException(400, str(e)[:300])
+
+
 @app.post("/api/connections/test/{section}", tags=["connections"],
           summary="Test one system of a connection: a saved one (connection=id) or a new one (form values only)")
 def test_connection(section: Literal["databricks", "oracle", "sourcedb", "powerbi", "tableau", "other"], body: SettingsUpdate | None = None,

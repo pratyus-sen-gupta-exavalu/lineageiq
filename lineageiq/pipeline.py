@@ -339,7 +339,9 @@ def start_session(store, lineage: dict, pairs_cfg: list[dict] | None = None, not
         source, target = SS.end_of(lineage.get("source")), SS.end_of(lineage.get("target"))
         name = SS._s(lineage.get("name")).strip() or SS.default_name(source, target)
         lid, latest = SS.new_lineage_id(name), 0
-    pair_ids = SS.pairs_for(pairs_cfg, source, target)
+    # "Databricks" on both sides (given explicitly) is a Unity Catalog to Unity Catalog lineage
+    uc_both = not lineage.get("lineage_id") and SS._s(lineage.get("source")).strip() == P.HUB and SS._s(lineage.get("target")).strip() == P.HUB
+    pair_ids = SS.pairs_for(pairs_cfg, P.HUB if uc_both else source, P.HUB if uc_both else target)
     base = SS.version_row(versions, latest) if latest else None
     base_pairs = [p for p in SS.pl(base["pairs"]) if p in pair_ids] if base else []
     version = SS.latest_version(versions) + 1  # a global id; the lineage's own number is its revision

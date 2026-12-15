@@ -174,6 +174,11 @@ def test(section: str, updates: dict[str, str], cid: str | None = None) -> dict:
     return ST.test_connection(section, updates, base=base)
 
 
+def schemas(updates: dict[str, str], cid: str | None = None) -> list[str]:
+    """Schema names of the Unity Catalog of a saved connection (cid) or of unsaved form values."""
+    return ST.list_schemas(updates, base=values(cid) if cid else {})
+
+
 def migrate_env() -> str:
     """First start: the connection kept in .env becomes the saved connection 'default' (and the active one).
     Its keys are moved out of .env (a copy of the old file is kept as .env.before-connections)."""

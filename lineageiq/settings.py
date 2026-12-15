@@ -14,7 +14,7 @@ ENV_PATH = Path(os.environ.get("LINEAGEIQ_ENV_FILE", Path(__file__).resolve().pa
 # section -> keys the UI may read and write; secrets are never returned in clear
 SECTIONS: dict[str, list[str]] = {
     "llm": ["LLM_PROVIDER", "LLM_MODEL", "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"],
-    "databricks": ["DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_WAREHOUSE_ID", "LINEAGEIQ_CATALOG", "LINEAGEIQ_SCHEMA"],
+    "databricks": ["DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_WAREHOUSE_ID", "LINEAGEIQ_CATALOG", "UC_SCHEMAS"],
     "oracle": ["ORACLE_DSN", "ORACLE_USER", "ORACLE_PASSWORD", "ORACLE_SCHEMAS", "INGESTION_MAPPING_FILE"],
     "sourcedb": ["SRCDB_ENGINE", "SRCDB_HOST", "SRCDB_PORT", "SRCDB_DATABASE", "SRCDB_USER", "SRCDB_PASSWORD", "SRCDB_SCHEMAS", "SRCDB_URL", "INGESTION_MAPPING_FILE"],
     "powerbi": ["PBI_TENANT_ID", "PBI_CLIENT_ID", "PBI_CLIENT_SECRET", "PBI_WORKSPACES", "PBI_COLLECTOR", "PBIP_PATH"],
@@ -92,6 +92,23 @@ def _merged(section: str, overrides: dict[str, str], base: dict[str, str] | None
     vals = {k: (base.get(k, "") if base is not None else value(k)) for k in SECTIONS[section]}
     vals.update({k: v for k, v in overrides.items() if k in vals and v != MASK})
     return vals
+
+
+def list_schemas(overrides: dict[str, str] | None = None, base: dict[str, str] | None = None) -> list[str]:
+    """The schemas of the connection's Unity Catalog, by name, for the schema picker (system schemas and the app's own
+    storage schema are left out)."""
+    from databricks import sql as dbsql
+
+    v = _merged("databricks", overrides or {}, base)
+    cat = v.get("LINEAGEIQ_CATALOG", "")
+    if not (v["DATABRICKS_HOST"] and v["DATABRICKS_TOKEN"] and v["DATABRICKS_WAREHOUSE_ID"] and cat):
+        raise ValueError("Enter the workspace URL, token, SQL warehouse ID and Unity Catalog first.")
+    own = os.environ.get("LINEAGEIQ_SCHEMA", "") or "lineage_metadata"
+    with dbsql.connect(server_hostname=base_host(v["DATABRICKS_HOST"]).replace("https://", ""),
+                       http_path=f"/sql/1.0/warehouses/{v['DATABRICKS_WAREHOUSE_ID']}", access_token=v["DATABRICKS_TOKEN"]) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT schema_name FROM `{cat}`.information_schema.schemata ORDER BY schema_name")
+        names = [r[0] for r in cur.fetchall()]
+    return [n for n in names if n.lower() not in ("information_schema", "default", own.lower())]
 
 
 def test_connection(section: str, overrides: dict[str, str] | None = None, base: dict[str, str] | None = None) -> dict:

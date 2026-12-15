@@ -1,7 +1,0 @@
-source_system,source_table,target_table,pipeline_name
-Oracle,WMS.SUPPLIERS,workspace.inventory_demo.raw_suppliers,wms-ingest (Lakeflow Connect stand-in)
-Oracle,WMS.ITEMS,workspace.inventory_demo.raw_items,wms-ingest (Lakeflow Connect stand-in)
-Oracle,WMS.WAREHOUSES,workspace.inventory_demo.raw_warehouses,wms-ingest (Lakeflow Connect stand-in)
-Oracle,WMS.STOCK_EAST,workspace.inventory_demo.raw_stock_levels,wms-ingest (Lakeflow Connect stand-in)
-Oracle,WMS.STOCK_WEST,workspace.inventory_demo.raw_stock_levels,wms-ingest (Lakeflow Connect stand-in)
-Oracle,WMS.PURCHASE_ORDERS,workspace.inventory_demo.raw_purchase_orders,wms-ingest (Lakeflow Connect stand-in)

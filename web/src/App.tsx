@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, BarChart3, Download, GitBranch, Network, Plus, RefreshCw, Terminal, Waypoints, X } from "lucide-react";
+import { Activity, BarChart3, Download, GitBranch, Network, Plus, Terminal, Waypoints, X } from "lucide-react";
 import { api, type Info, type SessionsDoc } from "@/lib/api";
 import { ConfigContext, type UiConfig } from "@/lib/config";
 import { Button } from "@/components/ui/button";
@@ -80,10 +80,6 @@ export default function App() {
     return () => clearInterval(t);
   }, [running, cfg, load]);
 
-  const refresh = async () => {
-    setError("");
-    try { const j = await api.startRefresh(); setInfo((i) => (i ? { ...i, job: j } : i)); } catch (e) { setError(String(e)); }
-  };
   const changed = () => setVersion((v) => v + 1);
   // "saved" and "search" are the two parts of the Lineage explorer tab
   const goto = (t: string) => { if (t === "saved" || t === "search") { setSub(t); setTab("explorer"); } else setTab(t); };
@@ -116,7 +112,6 @@ export default function App() {
                   <Badge variant="outline">LLM: {info.llm}{info.llm_model ? ` · ${info.llm_model}` : ""}</Badge>
                   <Badge variant="outline">auto ≥ {info.auto_threshold.toFixed(2)} · review ≥ {info.review_threshold.toFixed(2)}</Badge>
                 </div>)}
-              <Button size="sm" onClick={refresh} disabled={running}><RefreshCw className={running ? "animate-spin" : ""} />{running ? "Working…" : "Refresh metadata"}</Button>
             </div>
           </div>
           {job?.state === "running" && (

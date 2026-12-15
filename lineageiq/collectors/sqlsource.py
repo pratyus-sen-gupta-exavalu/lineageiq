@@ -18,7 +18,15 @@ ENGINES: dict[str, tuple[str, str, str]] = {
     "mssql": ("SQL Server", "mssql+pyodbc", "pyodbc"),
     "snowflake": ("Snowflake", "snowflake", "snowflake-sqlalchemy"),
     "redshift": ("Amazon Redshift", "redshift+psycopg2", "sqlalchemy-redshift"),
+    "db2": ("IBM Db2", "db2+ibm_db", "ibm_db_sa"),
+    "teradata": ("Teradata", "teradatasql", "teradatasqlalchemy"),
+    "trino": ("Trino", "trino", "trino"),
+    "clickhouse": ("ClickHouse", "clickhouse+native", "clickhouse-sqlalchemy"),
+    "hana": ("SAP HANA", "hana", "sqlalchemy-hana"),
+    "vertica": ("Vertica", "vertica+vertica_python", "sqlalchemy-vertica-python"),
+    "bigquery": ("Google BigQuery", "bigquery", "sqlalchemy-bigquery"),
 }
+OTHER_SQL = "other_sql"   # any database with an SQLAlchemy driver: given as a full URL
 
 
 def label(engine: str) -> str:
@@ -33,6 +41,8 @@ def make_engine(v: dict[str, str]):
     if v.get("SRCDB_URL"):
         return create_engine(v["SRCDB_URL"])
     eng = v.get("SRCDB_ENGINE") or "postgresql"
+    if eng == OTHER_SQL:
+        raise ValueError("Give the full SQLAlchemy URL for this database, e.g. dialect+driver://user:password@host:port/database.")
     if eng not in ENGINES:
         raise ValueError(f"Unknown database type '{eng}'. Choose one of: {', '.join(ENGINES)}, or give a full SQLAlchemy URL.")
     query = {"driver": "ODBC Driver 18 for SQL Server", "TrustServerCertificate": "yes"} if eng == "mssql" else {}

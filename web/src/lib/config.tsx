@@ -13,6 +13,7 @@ export interface UiConfig {
   setting_choices: Record<string, string[]>;
   setting_ranges: Record<string, [number, number, number]>;
   source_databases: { id: string; label: string }[];   // databases a source can be: Oracle, or a SQL engine
+  bi_tools: string[];   // BI / downstream tools offered as targets besides Power BI and Tableau (described by a metadata file)
   pairs: { id: string; source: string; target: string; label: string; description: string }[];
 }
 

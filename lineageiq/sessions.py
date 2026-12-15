@@ -178,10 +178,14 @@ def end_of(name: str) -> str:
 def pairs_for(pairs_cfg: list[dict], source: str, target: str) -> list[str]:
     """The pairs of a lineage: Source -> Databricks, Databricks -> Target, or both. Databricks is always one end;
     a lineage covers one direction first and can be extended with the other later."""
+    if _s(source).strip() == HUB and _s(target).strip() == HUB:  # asked for explicitly: Unity Catalog tables feeding Unity Catalog tables
+        pid = next((p["id"] for p in pairs_cfg if p["source"] == HUB and p["target"] == HUB), None)
+        if pid is None:
+            raise ValueError("Databricks-to-Databricks lineage is not configured (ui_config.json pairs).")
+        return [pid]
     source, target = end_of(source), end_of(target)
     if not source and not target:
-        raise ValueError("Pick a source or a target system besides Databricks: a Databricks-to-Databricks lineage "
-                         "is already in Databricks (Unity Catalog lineage).")
+        raise ValueError("Pick a source or a target system, or Databricks on both sides.")
     out = []
     if source:
         a = next((p["id"] for p in pairs_cfg if p["source"] == source and p["target"] == HUB), None)
@@ -468,6 +472,8 @@ def table_suggestions(session_id: str, pair: dict, declared: list[dict], cross: 
         if s in linked:
             continue
         for t in by_name.get(_base_name(tinfo[s][1]), []):
+            if t == s:  # Databricks to Databricks: a table is not its own source
+                continue
             add([s], [t], method="exact", confidence=0.8, suggested_status=S.REVIEW, selected=False,
                 reason="Same table name")
     # tables nothing declares or names alike: judge by what they hold (similar names, shared column names)
@@ -478,7 +484,7 @@ def table_suggestions(session_id: str, pair: dict, declared: list[dict], cross: 
         found = []
         for t in tgts:
             score, why = _table_affinity(tinfo[s], tinfo[t])
-            if score:
+            if score and t != s:
                 found.append((score, t, why))
         for score, t, why in sorted(found, key=lambda x: -x[0])[:3]:
             add([s], [t], method="rule", confidence=score, suggested_status=S.REVIEW, selected=False, reason=why)

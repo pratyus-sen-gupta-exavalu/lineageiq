@@ -167,6 +167,29 @@
       "target": "Other",
       "label": "Databricks → Other",
       "description": "Any other BI or downstream tool, described in a metadata file (Settings → Other system)."
+    },
+    {
+      "id": "databricks-databricks",
+      "source": "Databricks",
+      "target": "Databricks",
+      "label": "Databricks → Databricks",
+      "description": "Unity Catalog tables that feed other Unity Catalog tables (a table built from another). Declared Unity Catalog lineage is suggested."
     }
+  ],
+  "bi_tools": [
+    "Looker",
+    "Qlik Sense",
+    "Metabase",
+    "Apache Superset",
+    "Sigma",
+    "ThoughtSpot",
+    "MicroStrategy",
+    "Domo",
+    "IBM Cognos",
+    "SSRS",
+    "Amazon QuickSight",
+    "Mode",
+    "Redash",
+    "Grafana"
   ]
 }

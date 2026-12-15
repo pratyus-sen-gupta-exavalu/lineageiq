@@ -254,36 +254,6 @@ Click any column in the graph. The details panel (right 25%) lets you:
 
 Edits are made in the **preview** of a version being built (saved versions are read-only) and kept in `lineage_overrides` with that version's session. They are re-applied after every refresh, so they also reach the trace, impact, links, dashboard and exports. API: `GET /api/edits`, `POST /api/edits/link`, `DELETE /api/edits/link`, `PUT /api/edits/name`, `DELETE /api/edits/{id}` (undo).
 
-## End-to-end test data (Oracle -> Databricks -> Power BI)
-
-`samples/` holds a small sales estate that exercises every hop, including Oracle (non-UC) into Unity Catalog:
-
-| Step | What it creates |
-|---|---|
-| `python samples/databricks/create_sales_demo.py` | `workspace.sales_demo`: raw tables, staging/dim/fact views, a report view and a CTAS table |
-| `docker run -d --name lineageiq-oracle -p 1521:1521 -e ORACLE_PASSWORD=<admin pw> -e APP_USER=ERP -e APP_USER_PASSWORD=Erp_pass1 gvenzl/oracle-free:23-slim-faststart`, then `python samples/oracle/create_erp.py` | Oracle schema `ERP` (CUSTOMERS, PRODUCTS, ORDERS) with the same rows; ORDERS uses source names such as `CUST_ID`, `QTY`, `DISC_PCT` |
-| `samples/oracle/ingestion_mapping.csv` | Oracle table -> Databricks landing table (`INGESTION_MAPPING_FILE`), standing in for a Lakeflow Connect pipeline, which cannot reach a laptop database |
-| `python samples/powerbi/build_pbip.py` | Power BI Project `samples/powerbi/SalesDemo` (semantic model on the Databricks views, 2-page report). Read with `PBI_COLLECTOR=pbip` and `PBIP_PATH`; open the `.pbip` in Power BI Desktop to publish it |
-| `python -m lineageiq.pbi_login`, then `python samples/powerbi/publish_pbip.py <workspace_id>` | Publishes that project to a Power BI workspace (Fabric item-definition API), sets the Databricks token as its credential and refreshes it. Then read it with `PBI_COLLECTOR=fabric`, `PBI_WORKSPACES=<workspace_id>` |
-
-`.env` for this test: `ORACLE_DSN=localhost:1521/FREEPDB1`, `ORACLE_USER=ERP`, `ORACLE_SCHEMAS=ERP`,
-`INGESTION_MAPPING_FILE=<path>/samples/oracle/ingestion_mapping.csv`, `PBI_COLLECTOR=pbip`, `PBIP_PATH=<path>/samples/powerbi/SalesDemo`.
-
-### Second sample: inventory (Oracle WMS -> workspace.inventory_demo -> Power BI InventoryDemo)
-
-Shaped to exercise the two-level IntelliMap: `WMS.STOCK_EAST` + `WMS.STOCK_WEST` land in one table
-`raw_stock_levels` (table N:1), `CONTACT_FIRST` + `CONTACT_LAST` -> `contact_name` (column N:1), `CITY_STATE` ->
-`city`, `state` (column 1:N), plus renamed columns (`SUPP_NO` -> `supplier_id`, `FRT_AMT` -> `freight_amount`).
-
-| Step | What it creates |
-|---|---|
-| `python samples/inventory/create_databricks.py` | `workspace.inventory_demo`: 5 raw tables, staging/dim/fact/report views, CTAS `agg_stock_by_region` |
-| `docker exec lineageiq-oracle createAppUser WMS Wms_pass1`, then `python samples/inventory/create_oracle.py` | Oracle schema `WMS` (SUPPLIERS, ITEMS, WAREHOUSES, STOCK_EAST, STOCK_WEST, PURCHASE_ORDERS), readable by `ERP` |
-| `samples/inventory/ingestion_mapping.csv` | WMS table -> landing table (its rows are also in `samples/oracle/ingestion_mapping.csv`, the configured file) |
-| `python samples/inventory/build_pbip.py`, then `python samples/powerbi/publish_pbip.py <workspace_id> InventoryDemo samples/inventory/InventoryDemo` | Power BI project `InventoryDemo` (6 tables, 2 pages) published and refreshed |
-
-`.env`: `ORACLE_SCHEMAS=ERP,WMS`.
-
 ## Deploy to Databricks Apps
 
 1. Create the app and attach a SQL warehouse resource named `sql-warehouse`.

@@ -15,10 +15,10 @@ type Section = { id: string; title: string; desc: string; icon: React.ElementTyp
 
 /** The systems of a connection. Databricks (with its one Unity Catalog) is required; the rest are optional. */
 export const CONNECTION_SECTIONS: Section[] = [
-  { id: "databricks", title: "Databricks / Unity Catalog", desc: "The lineage works inside this one Unity Catalog: its tables and columns are read live from information_schema, never copied. Saved lineages are kept in the schema below. The token needs the sql, unity-catalog and pipelines scopes.", icon: Database, testable: true,
+  { id: "databricks", title: "Databricks / Unity Catalog", desc: "The lineage works inside this one Unity Catalog: its tables and columns are read live from information_schema, never copied. Saved lineages are kept in a fixed place in Databricks. The token needs the sql, unity-catalog and pipelines scopes.", icon: Database, testable: true,
     fields: [{ key: "DATABRICKS_HOST", label: "Workspace URL", help: "Base URL only; any /browse/... part is dropped on save." }, { key: "DATABRICKS_TOKEN", label: "Personal access token" },
       { key: "DATABRICKS_WAREHOUSE_ID", label: "SQL warehouse ID" }, { key: "LINEAGEIQ_CATALOG", label: "Unity Catalog", help: "The catalog this connection's lineage covers." },
-      { key: "LINEAGEIQ_SCHEMA", label: "Schema for saved lineages", help: "Blank = lineage_metadata." }] },
+      { key: "UC_SCHEMAS", label: "Schema", help: "Pick the schema by name. Blank = all schemas." }] },
   { id: "oracle", title: "Oracle (source)", desc: "Source system columns, so lineage reaches back to the source.", icon: Database, testable: true,
     fields: [{ key: "ORACLE_DSN", label: "DSN", help: "host:port/service" }, { key: "ORACLE_USER", label: "User" }, { key: "ORACLE_PASSWORD", label: "Password" }, { key: "ORACLE_SCHEMAS", label: "Schemas", help: "Comma-separated." }] },
   { id: "sourcedb", title: "Database (source)", desc: "Any SQL database: its schemas, tables, columns and keys are read through SQLAlchemy with a read-only account. Needs the engine's Python driver on the server.", icon: Database, testable: true,

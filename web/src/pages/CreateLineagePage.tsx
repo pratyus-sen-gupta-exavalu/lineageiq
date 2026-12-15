@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Database, Loader2, Workflow, X } from "lucide-react";
+import { takeAdd } from "@/lib/addTo";
 import { api, type ConnectionsDoc, type Info, type Job, type SessionsDoc } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,9 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
   const [dSrc, setDSrc] = useState("");
   const [dTgt, setDTgt] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [flow, setFlow] = useState<"" | "new" | "existing">("");   // chosen first; nothing else is shown until then
+  const [presetId, setPresetId] = useState("");   // "Add lineage" on a saved lineage
+  useEffect(() => { const id = takeAdd(); if (id) { setPresetId(id); setFlow("existing"); } }, []);
   const [startedId, setStartedId] = useState("");   // the lineage this tab started (new, or an existing one being extended)
   const [starting, setStarting] = useState(false);
   const demo = status?.mode === "demo";
@@ -54,7 +58,7 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
     try {
       const d = await api.startSession(lineageId ? { lineage_id: lineageId, name: lineageName, source, target } : { name: lineageName, source, target });
       if (d.session) setStartedId(d.session.lineage_id);
-      setPending(null); onChange();
+      setPending(null); setFlow(""); setPresetId(""); onChange();
     }
     catch (e) { setPending(null); setMsg({ ok: false, text: String(e).replace(/^Error: \d+ /, "") }); } finally { setStarting(false); }
   };
@@ -62,6 +66,7 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
   useEffect(() => {
     if (!pending || !ready || !doc || s || starting) return;
     // Databricks is one side (""); the other is the connection's source database, or the chosen target system
+    if (pending.ucSide === "both") { start("Databricks", "Databricks", "", pending.lineageName); return; }   // Unity Catalog to Unity Catalog
     const src = pending.ucSide === "source" ? "" : doc.sources.find((x) => x.configured)?.system;   // one source database per connection
     const tgt = pending.ucSide === "target" ? "" : doc.targets.find((x) => x.configured && MATCH[pending.targetKind](x.system))?.system;
     if (src === undefined || tgt === undefined) { setPending(null); setMsg({ ok: false, text: "The connection saved, but that source or target was not found in it. Check its settings." }); return; }
@@ -90,7 +95,7 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
           <Loader2 className="h-4 w-4 animate-spin" />Connecting and reading metadata…</CardContent></Card>
       ) : (
         <div className="space-y-2">
-          <Step n={1} title="Configure source and target" />
+          <Step n={1} title="Create lineage" />
           {demo ? (
             <Card><CardContent className="space-y-3 p-4">
               <Badge variant="secondary" className="w-fit"><Database className="mr-1 h-3 w-3" />Demo data</Badge>
@@ -103,7 +108,19 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
               {dSrc && dTgt && <div className="flex justify-end"><Button onClick={() => start(dSrc, dTgt)}><Workflow />Next<ArrowRight /></Button></div>}
             </CardContent></Card>
           ) : (
-            <ConnectSetup cons={cons} lineages={doc?.lineages ?? []} onChange={onChange} onNext={setPending} />
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Create lineage">
+                {([["new", "Create new lineage", "Pick a source and a target, then map tables and columns."],
+                  ["existing", "Create from existing lineage", "Start from a saved lineage and add the side it is missing."]] as const).map(([id, title, desc]) => (
+                  <button key={id} type="button" role="radio" aria-checked={flow === id} onClick={() => setFlow(id)}
+                    className={cn("rounded-lg border bg-card p-4 text-left transition", flow === id ? "border-primary ring-1 ring-primary" : "hover:border-primary/50")}>
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <span className={cn("flex h-4 w-4 items-center justify-center rounded-full border", flow === id && "border-primary")}>{flow === id && <span className="h-2 w-2 rounded-full bg-primary" />}</span>{title}</div>
+                    <div className="mt-1 pl-6 text-xs text-muted-foreground">{desc}</div>
+                  </button>))}
+              </div>
+              {flow && <ConnectSetup key={flow} flow={flow} presetId={presetId} cons={cons} lineages={doc?.lineages ?? []} onChange={onChange} onNext={setPending} />}
+            </div>
           )}
         </div>
       )}

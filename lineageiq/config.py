@@ -34,7 +34,8 @@ def _json_env(name: str) -> dict:
 @dataclass
 class Config:
     mode: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_MODE", "demo"))  # demo | databricks
-    catalog: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_CATALOG", "main"))
+    # where saved lineages are stored (<catalog>.<schema>); blank store catalog = the Unity Catalog the lineage works in
+    catalog: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_STORE_CATALOG") or os.environ.get("LINEAGEIQ_CATALOG", "main"))
     schema: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_SCHEMA", "lineage_metadata"))
     warehouse_id: str = field(default_factory=lambda: os.environ.get("DATABRICKS_WAREHOUSE_ID", ""))
     # LLM: mosaic | openai | gemini | heuristic
@@ -92,6 +93,8 @@ class Config:
     uc_catalogs: list[str] = field(
         default_factory=lambda: [s for s in (os.environ.get("UC_CATALOGS") or os.environ.get("LINEAGEIQ_CATALOG", "main")).split(",") if s]
     )
+    # only these schemas of the Unity Catalog are read (blank = all of them)
+    uc_schemas: list[str] = field(default_factory=lambda: [s.strip() for s in os.environ.get("UC_SCHEMAS", "").split(",") if s.strip()])
     # sample-data matching (reads a few rows per column; off by default)
     sample_matching: bool = field(default_factory=lambda: os.environ.get("SAMPLE_MATCHING", "off").lower() in ("on", "true", "1"))
     sample_rows: int = field(default_factory=lambda: int(_f("SAMPLE_ROWS", 1000)))
@@ -115,7 +118,7 @@ class Config:
             return "Oracle"
         from .collectors.sqlsource import label
 
-        eng = self.srcdb_engine or (self.srcdb_url.split(":", 1)[0].split("+", 1)[0] if self.srcdb_url else "")
+        eng = self.srcdb_engine if self.srcdb_engine not in ("", "other_sql") else (self.srcdb_url.split(":", 1)[0].split("+", 1)[0] if self.srcdb_url else "")
         return label(eng) if eng else "Database"
 
     def srcdb_values(self) -> dict[str, str]:

@@ -29,7 +29,8 @@ class UnityCatalogCollector:
     def _where(self, cat: str) -> str:
         """Skip system schemas and LineageIQ's own metadata schema (its tables are not data lineage)."""
         own = f" AND table_schema <> {self.cfg.schema!r}" if cat == self.cfg.catalog else ""
-        return f"table_schema NOT IN ({', '.join(repr(s) for s in self.skip)}){own}"
+        only = f" AND table_schema IN ({', '.join(repr(s) for s in self.cfg.uc_schemas)})" if self.cfg.uc_schemas else ""
+        return f"table_schema NOT IN ({', '.join(repr(s) for s in self.skip)}){own}{only}"
 
     def _lineage(self) -> pd.DataFrame:
         # system.access.column_lineage: one row per observed read/write event
