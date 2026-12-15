@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from dataclasses import dataclass, field
 
 try:  # local runs read secrets and settings from .env; real env vars (e.g. app.yaml) win
@@ -12,6 +11,15 @@ try:  # local runs read secrets and settings from .env; real env vars (e.g. app.
     load_dotenv(override=False)
 except ImportError:
     pass
+
+from . import secrets_box as _SB  # noqa: E402
+
+for _k, _v in list(os.environ.items()):  # secrets saved encrypted in .env are plain inside the process
+    if _v.startswith(_SB.PREFIX):
+        try:
+            os.environ[_k] = _SB.unseal(_v)
+        except ValueError:
+            os.environ.pop(_k, None)  # wrong or missing key: treated as not set; the connection test says why
 
 
 def _f(name: str, default: float) -> float:
@@ -33,11 +41,13 @@ def _json_env(name: str) -> dict:
 
 @dataclass
 class Config:
-    mode: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_MODE", "demo"))  # demo | databricks
+    mode: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_MODE", "databricks"))  # demo | databricks
     # where saved lineages are stored (<catalog>.<schema>); blank store catalog = the Unity Catalog the lineage works in
     catalog: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_STORE_CATALOG") or os.environ.get("LINEAGEIQ_CATALOG", "main"))
     schema: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_SCHEMA", "lineage_metadata"))
     warehouse_id: str = field(default_factory=lambda: os.environ.get("DATABRICKS_WAREHOUSE_ID", ""))
+    # one user of a shared deployment: their drafts and working tables are kept apart from everybody else's (set by gateway.py)
+    owner: str = field(default_factory=lambda: "".join(ch for ch in os.environ.get("LINEAGEIQ_OWNER", "").lower() if ch.isalnum()))
     # LLM: mosaic | openai | gemini | heuristic
     llm_provider: str = field(default_factory=lambda: os.environ.get("LLM_PROVIDER", "heuristic"))
     llm_model: str = field(default_factory=lambda: os.environ.get("LLM_MODEL", ""))
@@ -63,9 +73,8 @@ class Config:
     pbi_tenant_id: str = field(default_factory=lambda: os.environ.get("PBI_TENANT_ID", ""))
     pbi_client_id: str = field(default_factory=lambda: os.environ.get("PBI_CLIENT_ID", ""))
     pbi_client_secret: str = field(default_factory=lambda: os.environ.get("PBI_CLIENT_SECRET", ""))
-    # Power BI collector: native | sourceiq (runs Source IQ's extractor) | sourceiq-json (saved sheets)
+    # Power BI collector: native | extractor (the built-in extractor) | fabric
     pbi_collector: str = field(default_factory=lambda: os.environ.get("PBI_COLLECTOR", "native"))
-    # pbip collector: a Power BI Project folder (*.SemanticModel + *.Report) read from disk
     # Tableau (personal access token + Metadata API), or a metadata file exported from it
     tableau_server: str = field(default_factory=lambda: os.environ.get("TABLEAU_SERVER", ""))
     tableau_site: str = field(default_factory=lambda: os.environ.get("TABLEAU_SITE", ""))
@@ -75,17 +84,13 @@ class Config:
     # any other BI / downstream tool, described in a metadata file (see collectors/bi_file.py)
     other_name: str = field(default_factory=lambda: os.environ.get("OTHER_SYSTEM_NAME", "") or "Other")
     other_file: str = field(default_factory=lambda: os.environ.get("OTHER_METADATA_FILE", ""))
-    # local copy of the lineage tables (opens the app without waiting for the SQL warehouse); "off" disables
-    # "off" (the default): metadata is saved in Databricks only, no local copy. A folder path keeps a Parquet copy
-    # there so the app opens without waiting for the SQL warehouse.
-    cache_dir: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_CACHE_DIR", "off"))
-    pbip_path: str = field(default_factory=lambda: os.environ.get("PBIP_PATH", ""))
-    # Oracle -> landing table mapping kept in a CSV, for sources Lakeflow Connect does not ingest (or cannot be read)
-    ingestion_mapping_file: str = field(default_factory=lambda: os.environ.get("INGESTION_MAPPING_FILE", ""))
-    sourceiq_path: str = field(default_factory=lambda: os.environ.get("SOURCEIQ_PATH", ""))
-    sourceiq_json: list[str] = field(
-        default_factory=lambda: [s for s in os.environ.get("SOURCEIQ_JSON", "").split(os.pathsep) if s]
-    )
+    # how the other tool is read: "file" (a metadata file) or "microstrategy" (the built-in MicroStrategy extractor)
+    other_collector: str = field(default_factory=lambda: os.environ.get("OTHER_COLLECTOR", "") or "file")
+    mstr_url: str = field(default_factory=lambda: os.environ.get("MSTR_URL", ""))
+    mstr_user: str = field(default_factory=lambda: os.environ.get("MSTR_USER", ""))
+    mstr_password: str = field(default_factory=lambda: os.environ.get("MSTR_PASSWORD", ""))
+    mstr_project: str = field(default_factory=lambda: os.environ.get("MSTR_PROJECT_ID", ""))
+    mstr_login_mode: str = field(default_factory=lambda: os.environ.get("MSTR_LOGIN_MODE", "") or "1")
     pbi_workspaces: list[str] = field(
         default_factory=lambda: [s for s in os.environ.get("PBI_WORKSPACES", "").split(",") if s]
     )

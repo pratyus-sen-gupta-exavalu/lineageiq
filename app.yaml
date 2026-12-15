@@ -1,6 +1,8 @@
 # Databricks Apps: FastAPI backend + built React front end (web/dist).
 # Databricks installs requirements.txt and runs `npm run build` when package.json is at the app root.
-command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]
+# gateway:app gives every signed-in user a private copy of the app (own connections, drafts and settings);
+# server:app alone is the single-user app used on a laptop.
+command: ["uvicorn", "gateway:app", "--host", "0.0.0.0", "--port", "8000"]
 env:
   - name: LINEAGEIQ_MODE
     value: "databricks"               # demo | databricks
@@ -8,6 +10,14 @@ env:
     value: "main"
   - name: LINEAGEIQ_SCHEMA
     value: "lineage_metadata"
+  - name: LINEAGEIQ_STATE_DIR         # a Unity Catalog volume you create once: users' saved connections are kept here
+    value: "/Volumes/main/lineage_metadata/app_state"
+  - name: LINEAGEIQ_SECRET_KEY        # encrypts tokens and passwords in those files: add a secret resource of this name
+    valueFrom: "lineageiq-secret-key"
+  - name: LINEAGEIQ_FILES_DIR         # optional: the only folder on the app's disk metadata files (CSV/JSON) may be read from; empty = file import off
+    value: ""
+  - name: LINEAGEIQ_ALLOWED_HOSTS     # optional: hosts connections may use, comma-separated; names or .domain suffixes; unset = any non-reserved host
+    value: ""
   - name: DATABRICKS_WAREHOUSE_ID
     valueFrom: "sql-warehouse"        # SQL warehouse resource added to the app
   - name: UC_CATALOGS

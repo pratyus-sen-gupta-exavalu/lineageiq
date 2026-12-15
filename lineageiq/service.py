@@ -37,6 +37,7 @@ class LineageService:
     def __init__(self, cfg: Config | None = None, store=None, autoconnect: bool = True) -> None:
         self._lock = threading.RLock()
         self._cache: dict = {}
+        self._fresh_at = 0.0
         self.ui = ui_config.load()
         self.last_run: dict | None = None
         self.job: dict = {"state": "idle", "step": "", "progress": 0.0, "started": None, "finished": None, "error": ""}
@@ -117,7 +118,9 @@ class LineageService:
             self._invalidate()
         except Exception as e:
             self.live = "error"
-            self.store_error = f"Reading Unity Catalog metadata: {e}"
+            hint = (" The identity of this connection needs SELECT on system.access.column_lineage and on the information_schema "
+                    "of the catalog, and USE CATALOG / USE SCHEMA.") if any(w in str(e).lower() for w in ("permission", "privilege", "denied", "not authorized", "insufficient")) else ""
+            self.store_error = f"Reading Unity Catalog metadata: {e}{hint}"
 
     def _background_sync(self) -> None:
         """Wake the warehouse, create missing tables, then pull anything changed in Databricks meanwhile."""
@@ -151,11 +154,10 @@ class LineageService:
         c = self.cfg
         configured = {
             "databricks": bool(c.warehouse_id and __import__("os").environ.get("DATABRICKS_HOST")),
-            "oracle": c.has_source, "powerbi": bool(c.pbi_client_id or (c.pbi_collector == "fabric" and c.pbi_workspaces)
-                                         or (c.pbi_collector == "pbip" and c.pbip_path)),
+            "oracle": c.has_source, "powerbi": bool(c.pbi_client_id or (c.pbi_collector == "fabric" and c.pbi_workspaces)),
             "llm": c.llm_provider != "heuristic",
             "tableau": bool(c.tableau_server and c.tableau_pat_name or c.tableau_file),
-            "other": bool(c.other_file),
+            "other": bool(c.other_file or c.mstr_url),
         }
         has = self.has_data() if not self.loading else False
         if c.mode == "demo":
@@ -311,7 +313,19 @@ class LineageService:
         undecided = ~sug.suggested_status.isin([S.ACCEPTED, S.REJECTED])
         return sug[undecided & ((sug.suggested_status == S.REVIEW) | (sug.selected.astype(str) != "true"))]
 
+    def _fresh(self) -> None:
+        """Saved lineage is shared: other people can save meanwhile, so look again at Databricks (at most every 20 s)."""
+        if self.cfg.mode == "demo" or not self.connected or time.time() - self._fresh_at < 20:
+            return
+        self._fresh_at = time.time()
+        try:
+            if PL._refresh_shared(self.store):
+                self._invalidate()
+        except Exception:  # the warehouse is busy or asleep: keep showing what is loaded
+            pass
+
     def versions(self, lineage_id: str | None = None) -> list[dict]:
+        self._fresh()
         d = self.store.read_many(["lineage_versions", "lineage_registry"])
         v = SS.frame(d["lineage_versions"], "lineage_versions")
         known = SS.lineages(d["lineage_registry"], v, self._pairs_cfg())
@@ -343,6 +357,7 @@ class LineageService:
 
     def lineages(self) -> list[dict]:
         """The connection's lineages (not deleted), newest first, with their latest version."""
+        self._fresh()
         d = self.store.read_many(["lineage_versions", "lineage_registry", "lineage_sessions"])
         known = SS.lineages(d["lineage_registry"], d["lineage_versions"], self._pairs_cfg())
         sess = SS.open_session(d["lineage_sessions"])
@@ -911,7 +926,9 @@ class LineageService:
                 pass
             if c.tableau_server or c.tableau_file:
                 out["Tableau"] = c.tableau_site or c.tableau_server.split("//")[-1].split("/")[0] or Path(c.tableau_file).name
-            if c.other_file:
+            if c.other_collector == "microstrategy" and c.mstr_url:
+                out[c.other_name] = c.mstr_url.split("//")[-1].split("/")[0]
+            elif c.other_file:
                 out[c.other_name] = Path(c.other_file).name
             return out
         return self._cached(("sysdetail",), build)

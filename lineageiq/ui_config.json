@@ -107,19 +107,20 @@
   "fallback_color": "#64748b",
   "setting_choices": {
     "LINEAGEIQ_MODE": [
-      "databricks",
-      "demo"
+      "databricks"
     ],
     "PBI_COLLECTOR": [
       "native",
-      "sourceiq",
-      "sourceiq-json",
-      "pbip",
+      "extractor",
       "fabric"
     ],
     "SAMPLE_MATCHING": [
       "off",
       "on"
+    ],
+    "OTHER_COLLECTOR": [
+      "file",
+      "microstrategy"
     ]
   },
   "setting_ranges": {
@@ -177,13 +178,13 @@
     }
   ],
   "bi_tools": [
+    "MicroStrategy",
     "Looker",
     "Qlik Sense",
     "Metabase",
     "Apache Superset",
     "Sigma",
     "ThoughtSpot",
-    "MicroStrategy",
     "Domo",
     "IBM Cognos",
     "SSRS",

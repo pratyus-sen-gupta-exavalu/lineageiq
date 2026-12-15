@@ -106,8 +106,8 @@ export function ConnectSetup({ flow, presetId, cons, lineages, onChange, onNext 
   const pickTarget = (id: string) => {
     setTgt(id);
     if (id.startsWith(LIN)) { setSel((x) => cons?.active || x || NEW); setSrc((x) => (x === UC || x.startsWith(LIN) ? "" : x)); }
-    else if (id.startsWith(OTHER)) set("other", "OTHER_SYSTEM_NAME", id.slice(OTHER.length));
-    else if (id === "other" && cfg.bi_tools?.includes(vals.other?.OTHER_SYSTEM_NAME ?? "")) set("other", "OTHER_SYSTEM_NAME", "");
+    else if (id.startsWith(OTHER)) { set("other", "OTHER_SYSTEM_NAME", id.slice(OTHER.length)); setVals((x) => ({ ...x, other: { ...x.other, OTHER_COLLECTOR: id.slice(OTHER.length) === "MicroStrategy" ? "microstrategy" : "file" } })); }
+    else if (id === "other") { if (cfg.bi_tools?.includes(vals.other?.OTHER_SYSTEM_NAME ?? "")) set("other", "OTHER_SYSTEM_NAME", ""); setVals((x) => ({ ...x, other: { ...x.other, OTHER_COLLECTOR: "file" } })); }
   };
   const srcUC = src === UC || !!srcLin, tgtUC = tgt === UC || !!tgtLin;
   const bothUC = srcUC && tgtUC && !srcLin && !tgtLin, noUC = !!src && !!tgt && !srcUC && !tgtUC;
@@ -155,7 +155,7 @@ export function ConnectSetup({ flow, presetId, cons, lineages, onChange, onNext 
             <SelectContent>{grouped(opts)}</SelectContent></Select></div>
         {S && <div className="space-y-3 border-t pt-3">
           <p className="text-xs text-muted-foreground">{S.desc}</p>
-          <div className="grid gap-3 sm:grid-cols-2">{S.fields.filter((f) => f.key !== "UC_SCHEMAS").map((f) => (
+          <div className="grid gap-3 sm:grid-cols-2">{S.fields.filter((f) => f.key !== "UC_SCHEMAS" && !(S.id === "other" && ((vals.other?.OTHER_COLLECTOR || "file") === "microstrategy" ? f.key === "OTHER_METADATA_FILE" : f.key.startsWith("MSTR_")))).map((f) => (
             <FieldInput key={f.key} f={f} value={vals[S.id]?.[f.key] ?? ""} onChange={(v) => set(S.id, f.key, v)} secret={secrets.includes(f.key)} mask={mask}
               choices={cfg.setting_choices[f.key]} />))}</div>
           {S.id === "databricks" && <div className="space-y-1.5"><Label className="text-xs text-muted-foreground">Schema</Label>

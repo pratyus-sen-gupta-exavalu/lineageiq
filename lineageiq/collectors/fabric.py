@@ -17,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..config import Config
-from .pbip import collect_definitions
+from .pbi_definitions import collect_definitions
 
 FABRIC = "https://api.fabric.microsoft.com/v1"
 SCOPE = "https://api.fabric.microsoft.com/.default"
@@ -47,6 +47,9 @@ def user_token(scope: str = SCOPE) -> str:
     if cache.has_state_changed:
         path.write_text(cache.serialize())
     if not res or "access_token" not in res:
+        if os.environ.get("DATABRICKS_APP_NAME"):  # a deployed app has no terminal for the device-code sign-in
+            raise RuntimeError("Power BI needs a service principal in this connection (tenant ID, client ID and secret): "
+                               "a personal sign-in cannot be done inside a deployed app.")
         raise RuntimeError("Power BI sign-in needed: run `python -m lineageiq.pbi_login`")
     return res["access_token"]
 

@@ -1,22 +1,14 @@
-"""Power BI metadata from Source IQ (read-only reuse, Source IQ is never modified).
+"""Power BI metadata from this project's own extractor (collectors/extractors/powerbi_extractor.py).
 
-Source IQ's `powerbi_extractor.extract_workspace_metadata` returns "sheets" (lists of row dicts with
-headers such as "Table Name"). This module maps those sheets onto LineageIQ's pbi_* tables.
+`extract_workspace_metadata` returns "sheets" (lists of row dicts with headers such as "Table Name"). This module
+maps those sheets onto LineageIQ's pbi_* tables.
 
-Two ways to feed it:
-  * SourceIQPowerBICollector: imports Source IQ's extractor from its folder and runs it live.
-  * SourceIQJsonCollector:    reads a JSON file of already-extracted sheets (Source IQ stores them
-                              as `reports.metadata`), so no Power BI access is needed here.
+PowerBIExtractorCollector runs the extractor live against the Power BI REST API.
 """
 
 from __future__ import annotations
 
-import importlib
-import json
 import re
-import sys
-import types
-from pathlib import Path
 
 import pandas as pd
 
@@ -44,7 +36,7 @@ def _source_table(src: dict | None) -> str | None:
 
 
 def sheets_to_pbi_tables(sheets: dict) -> dict[str, pd.DataFrame]:
-    """Map Source IQ's Power BI sheets to LineageIQ's pbi_* tables."""
+    """Map the extractor's Power BI sheets to LineageIQ's pbi_* tables."""
     datasets = [(d["Dataset ID"], d.get("Dataset Name"), d.get("Workspace ID")) for d in _rows(sheets, "datasets")]
     reports = [(r.get("Workspace ID"), r.get("Workspace"), r["Report ID"], r.get("Report Name"), r.get("Dataset ID"))
                for r in _rows(sheets, "reports")]
@@ -86,43 +78,14 @@ def _merge(parts: list[dict]) -> dict:
     return out
 
 
-class SourceIQJsonCollector:
-    """Reads one or more JSON files holding Source IQ sheets ({"datasets": [...], "reports": [...], ...})."""
-
-    def __init__(self, *paths: str | Path) -> None:
-        self.paths = [Path(p) for p in paths]
-
-    def collect(self) -> dict[str, pd.DataFrame]:
-        return sheets_to_pbi_tables(_merge([json.loads(p.read_text(encoding="utf-8")) for p in self.paths]))
-
-
-class SourceIQPowerBICollector:
-    """Runs Source IQ's own extractor. `sourceiq_path` is Source IQ's `application/backend` folder
-    (or the repo root); it is added to sys.path and nothing is written there."""
+class PowerBIExtractorCollector:
+    """Runs this project's own Power BI extractor (collectors/extractors/powerbi_extractor.py): datasets, tables, columns,
+    measures, M sources and the fields each report visual uses. Signs in with a service principal when
+    PBI_CLIENT_ID is set, otherwise with a device-code sign-in."""
 
     def __init__(self, cfg: Config, workspaces: list[str] | None = None) -> None:
         self.cfg = cfg
         self.workspaces = workspaces if workspaces is not None else cfg.pbi_workspaces
-
-    def _import(self):
-        base = Path(self.cfg.sourceiq_path)
-        backend = base / "application" / "backend" if (base / "application" / "backend").exists() else base
-        if not (backend / "app" / "services" / "powerbi_extractor.py").exists():
-            raise FileNotFoundError(f"Source IQ's powerbi_extractor.py not found under {backend}")
-        sys.dont_write_bytecode = True  # keep Source IQ's folder untouched (no __pycache__)
-        # Source IQ's modules do `from app.services...`, and this project has its own app.py, so load
-        # them under a temporary `app` package and restore sys.modules afterwards.
-        saved = {k: sys.modules.pop(k) for k in list(sys.modules) if k == "app" or k.startswith("app.")}
-        pkg = types.ModuleType("app")
-        pkg.__path__ = [str(backend / "app")]
-        sys.modules["app"] = pkg
-        try:
-            px = importlib.import_module("app.services.powerbi_extractor")
-        finally:
-            for k in [k for k in sys.modules if k == "app" or k.startswith("app.")]:
-                del sys.modules[k]
-            sys.modules.update(saved)
-        return px
 
     def _config(self, px) -> dict:
         if self.cfg.pbi_client_id:
@@ -131,7 +94,8 @@ class SourceIQPowerBICollector:
         return {"access_token": px.device_code_token(self.cfg.pbi_tenant_id or "organizations")}
 
     def collect(self) -> dict[str, pd.DataFrame]:
-        px = self._import()
+        from .extractors import powerbi_extractor as px
+
         conn = self._config(px)
         visible = px.discover_projects(conn)
         wanted = [w for w in visible if not self.workspaces or w["id"] in self.workspaces or w["name"] in self.workspaces]

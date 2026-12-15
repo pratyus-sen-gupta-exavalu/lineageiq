@@ -1,8 +1,9 @@
 # LineageIQ
 
-End-to-end, column-level lineage from Oracle through Databricks (Bronze, Silver, Gold) to Power BI
-visuals. A FastAPI backend with a React front end (Tailwind CSS + shadcn/ui), built to run as a Databricks App.
-Plan: see the "End-to-End Data Lineage Plan" doc.
+Column-level lineage from a source system (Oracle or another SQL database) through Databricks Unity Catalog to a
+reporting tool (Power BI, Tableau, MicroStrategy or another tool). You map tables and columns with IntelliMap
+(rules plus optional AI scoring), preview the result and save it as a named, versioned lineage. A FastAPI backend with a
+React front end (Tailwind CSS + shadcn/ui), built to run as a Databricks App.
 
 ```
 Oracle --(Lakeflow Connect)--> Bronze -> Silver -> Gold --> Power BI dataset -> report -> visual
@@ -12,15 +13,16 @@ Oracle --(Lakeflow Connect)--> Bronze -> Silver -> Gold --> Power BI dataset -> 
         server.py exposes REST API + web UI;  exporters/ write JSON, PDF, Purview, Collibra
 ```
 
-## Run it locally (demo data, no Databricks needed)
+## Run it
 
 ```
-pip install -r requirements-dev.txt
-python -m pytest
+pip install -r requirements.txt
 cd web && npm install && npm run build && cd ..      # builds web/dist (once, or after UI changes)
-uvicorn server:app --port 8000                       # http://localhost:8000  (LINEAGEIQ_MODE defaults to demo)
+uvicorn server:app --port 8000                       # then open the app and add your Databricks connection
 ```
 
+The app reads all metadata live from the platforms you connect (Databricks, Oracle or another SQL database, Power BI,
+Tableau, MicroStrategy) and saves lineages only in your Databricks workspace. Nothing is bundled or read from this repo.
 For UI work run `uvicorn server:app --port 8000` and `cd web && npm run dev` (Vite proxies `/api` to port 8000).
 Swagger docs are at `/api/docs`; the same endpoints can be tried in the app's **API console** tab.
 
@@ -28,7 +30,7 @@ Swagger docs are at `/api/docs`; the same endpoints can be tried in the app's **
 
 | Tab | Purpose |
 | --- | --- |
-| + Create lineage | Pick a saved connection (or add one), then a **source system**, a **target system** (Power BI, Tableau or another tool) and a **lineage name** (suggested: "Source → Target"). **Create lineage** opens Map tables → Map columns → Preview → Save. The "Matching & AI" panel (LLM, thresholds) is here too |
+| + Create lineage | Choose **Create new lineage** or **Create from existing lineage**. Then pick a saved connection (or add one), a **lineage name** (required), a **Source** and a **Target** (both start empty). Source can be Oracle, another SQL database or Databricks / Unity Catalog; Target can be Databricks, Power BI, Tableau, MicroStrategy or another tool. When a side is Unity Catalog, pick its **schema**. **Create lineage** opens Map tables → Map columns → Preview → Save. The "Matching & AI" panel (LLM, thresholds) is here too |
 | Saved lineage | The connection's lineages (shown only for a saved connection). Click one for **View lineage** (full screen, maximise, ✕ / Esc to close; System, Table or Column view; any saved revision), **Edit lineage** (the same four steps, saved as the next revision) and **Delete lineage**. Empty when nothing is saved |
 | Search lineage | Search by **object type** (Table, Column, Power BI semantic model / report / visual / measure, Tableau data source / field, …) and name, in all saved lineages or one; trace upstream, downstream or both; click an edge for method, confidence and reason |
 | Dashboard | KPIs (tables, columns, live links, review backlog, % of visuals traced to Oracle, % of source columns in use), links by method, confidence spread, flow between systems, unused source columns, sample-data evidence |
@@ -95,31 +97,49 @@ a link to the app's URL. The file ends with suggested widget queries.
 | `lineageiq/service.py`, `dashboard.py` | What the API serves: cached graph, traces, dashboard numbers |
 | `lineageiq/exporters/` | JSON, PDF, Purview, Collibra |
 | `lineageiq/schema.py` | The `lineage_metadata` tables, DDL, node-id helpers |
-| `lineageiq/collectors/` | `oracle.py`, `unity_catalog.py`, `powerbi.py`, `sourceiq.py` (each returns `{table: DataFrame}`) |
+| `lineageiq/collectors/` | `oracle.py`, `sqlsource.py`, `unity_catalog.py`, `powerbi.py`, `fabric.py`, `powerbi_sheets.py`, `tableau.py`, `microstrategy.py`, `bi_file.py`, and `extractors/` (the built-in Power BI and MicroStrategy extractors); each returns `{table: DataFrame}` |
 | `lineageiq/stitch/` | `engine.py` (5 passes), `names.py` (rules), `sqlcols.py` (sqlglot), `profile.py` (sample data) |
 | `lineageiq/llm/` | Mosaic AI, OpenAI, Gemini, offline heuristic behind one `complete_json` call |
 | `lineageiq/graph.py`, `export.py` | Graph build/trace/end-to-end; property-graph JSON and OpenLineage export |
 | `lineageiq/pipeline.py` | collect, stitch, graph; also the entry point for a scheduled Job |
 | `sql/ddl.sql`, `sql/ai_bi_views.sql` | Table DDL (generated) and dashboard views |
 
-## Power BI metadata: Source IQ is reused, read-only
+## Supported platforms
 
-Source IQ (`E:\LR 1\source-iq_2`) already extracts Power BI datasets, tables, columns, measures, M sources and
-report/visual field usage (`powerbi_extractor.extract_workspace_metadata`). LineageIQ reuses that instead of
-duplicating it, and never changes Source IQ: its code is imported in place (no bytecode written) and mapped onto
-the `pbi_*` tables by `collectors/sourceiq.py`. Pick the source with `PBI_COLLECTOR`:
+| Platform | How it is read | Needs |
+| --- | --- | --- |
+| Databricks Unity Catalog | Live: `information_schema`, lineage system tables, views, Lakeflow pipelines | Workspace host, token, SQL warehouse, catalog; optional `UC_SCHEMAS` to limit schemas |
+| Oracle | Live (`python-oracledb`) | `ORACLE_DSN`, user, password, `ORACLE_SCHEMAS` |
+| Other SQL databases | Live through SQLAlchemy: PostgreSQL, MySQL, MariaDB, SQL Server, Snowflake, Redshift, Db2, Teradata, Trino, ClickHouse, SAP HANA, Vertica, BigQuery, or any SQLAlchemy URL | `SRCDB_*` settings and the engine's Python driver installed on the server |
+| Power BI | Live (see below) | Service principal or your own sign-in |
+| Tableau | Live, Metadata API | `TABLEAU_SERVER`, `TABLEAU_SITE`, personal access token |
+| MicroStrategy | Live, built-in extractor | `MSTR_*` settings, `mstrio-py` |
+| Looker, Qlik Sense, Metabase, Superset, Sigma, ThoughtSpot, Domo, Cognos, SSRS, QuickSight, Mode, Redash, Grafana, any other | A metadata file you provide (CSV or JSON, one row per column) | `OTHER_SYSTEM_NAME`, `OTHER_METADATA_FILE` |
+
+Reading needs an account with permission on that platform. A link to Unity Catalog appears only when a reporting-tool field's
+source matches a Unity Catalog table; plain databases give structure (schemas, tables, columns, keys), not lineage inside the database.
+Nothing is bundled with this repository: all metadata comes from the systems you connect.
+
+## Power BI metadata
+
+LineageIQ ships its own extractors under `lineageiq/collectors/extractors/`: Power BI (`powerbi_extractor.py`, with `powerbi_report_definition.py`) and MicroStrategy (`mstr_extraction/`): datasets,
+tables, columns, measures, M sources and the fields each report visual uses. Nothing is read from outside this
+repository. `collectors/powerbi_sheets.py` maps what it returns onto the `pbi_*` tables. Pick the source with `PBI_COLLECTOR`:
 
 | Value | What it does | Needs |
 | --- | --- | --- |
-| `sourceiq` | Runs Source IQ's extractor live | `SOURCEIQ_PATH`, and either `PBI_TENANT_ID`/`PBI_CLIENT_ID`/`PBI_CLIENT_SECRET` or a device-code sign-in; optional `PBI_WORKSPACES` (names or ids, comma-separated) |
-| `sourceiq-json` | Reads Source IQ output you already saved (its `reports.metadata`, one JSON of sheets) | `SOURCEIQ_JSON` (file paths, separated by `;` on Windows) |
+| `extractor` | Runs the built-in extractor live | Either `PBI_TENANT_ID`/`PBI_CLIENT_ID`/`PBI_CLIENT_SECRET` or a device-code sign-in; optional `PBI_WORKSPACES` (names or ids, comma-separated) |
 | `native` | This project's own Scanner-API collector (`collectors/powerbi.py`) | Service principal with admin-API access |
 | `fabric` | Reads semantic-model (TMSL) and report (PBIR) definitions from the workspaces in `PBI_WORKSPACES` (`collectors/fabric.py`); no tenant-admin settings | Contributor on those workspaces; a service principal, or your own account via `python -m lineageiq.pbi_login` (device code; token cached in `.pbi_token_cache.bin`, gitignored) |
-| `pbip` | Reads a Power BI Project folder on disk (`collectors/pbip.py`) | `PBIP_PATH` |
 
-Source IQ only needs to be on disk where the job runs. For the Databricks App itself, run the extraction as a Job
-(or export to JSON) and let the app read the resulting tables; do not ship Source IQ inside the app.
 Only Databricks-sourced tables get a `source_table`; Oracle- or Excel-sourced Power BI tables are left unlinked.
+
+### MicroStrategy and other BI tools
+
+Choose **MicroStrategy** as the Target (it runs as the "Other tool" slot with `OTHER_COLLECTOR=microstrategy`): the built-in extractor (`collectors/extractors/mstr_extraction`, mapped by
+`collectors/microstrategy.py`) signs in with `MSTR_URL`, `MSTR_USER`, `MSTR_PASSWORD` (`MSTR_LOGIN_MODE`, default 1) and reads the project
+`MSTR_PROJECT_ID`: its datasets, fields and the warehouse tables and columns they read, which are lined up with Unity Catalog. It needs the
+`mstrio-py` package. Any other tool (Looker, Qlik, Metabase ...) is described in a metadata file (`OTHER_METADATA_FILE`).
 
 ## Sample-data matching (optional, off by default)
 
@@ -155,9 +175,12 @@ The LLM only compares columns inside table pairs that are already linked, never 
 **Saved connections.** A connection is one Databricks workspace and **one Unity Catalog** (lineage works only inside
 that catalog), plus the Oracle, Power BI, Tableau and other-tool settings around it. Each is kept in a gitignored
 file `connections/<id>.env` (folder: `LINEAGEIQ_CONNECTIONS_DIR`); `.env` keeps only app-wide keys (LLM,
-thresholds) and `ACTIVE_CONNECTION`. Secrets are masked in every response. The first start after upgrading moves
-the connection keys of `.env` into `connections/default.env` and keeps a backup as `.env.before-connections`.
-Saved lineage and Search lineage appear only once a connection is saved.
+thresholds) and `ACTIVE_CONNECTION`. Secrets are masked in every response. A new connection is named
+`<catalog> · <host>` automatically. Saved lineage and Search lineage appear only once a connection is saved.
+Everything the app stores in Databricks (saved lineages, drafts and the collected Oracle / Power BI / Tableau / other-tool metadata) is
+kept in one place, which is not a screen setting: `LINEAGEIQ_STORE_CATALOG` and `LINEAGEIQ_SCHEMA` in `.env` (default `workspace.lineage_metadata`;
+blank catalog = the connection's catalog). Edit those two lines and restart to move it; a new location starts empty and the old tables stay
+where they are. Unity Catalog metadata is never stored: it is read live from `information_schema`.
 
 **Metadata.** Databricks metadata is read **live** from `<catalog>.information_schema` and the lineage system
 tables at every start and refresh, and never copied (`uc_columns`, `uc_lineage`, `uc_sql_objects` stay in memory).
@@ -168,6 +191,18 @@ Oracle, Power BI, Tableau and other-tool metadata has no information_schema in D
 many as you like. Each has its own revisions (1, 2, 3 …); revision ids are per lineage, version ids stay global.
 The registry is the append-only table `lineage_registry` (created / renamed / deleted events, last one wins).
 Versions saved before named lineages form one lineage named after their pairs.
+
+**Building a lineage in phases.** A lineage can cover one direction only, for example Oracle → Databricks first and
+Databricks → Power BI later. Rules in **Create from existing lineage**:
+
+- Saved lineage names appear in both the Source and the Target list, together with the systems (only in this flow).
+- A reporting tool (Power BI, Tableau, MicroStrategy, another tool) can only be a Target, never a Source.
+- A lineage that ends at a reporting tool is an end point: nothing can be added after it. A lineage that ends at Unity
+  Catalog can be extended with a Target; one that has no source can be given a Source.
+- Adding a side creates a **new, separately named lineage**; the original stays untouched. The saved part keeps its
+  original name on the tabs and the new part takes the name you typed.
+- Both Source and Target may be Databricks (Unity Catalog → Unity Catalog).
+- Saved lineages that miss a side show an **Add lineage** button.
 
 **The builder** (Create lineage and Edit lineage use the same one):
 
@@ -187,8 +222,9 @@ One draft is open at a time per connection: save or discard it before starting a
 is a soft delete: it appends a `deleted` event, the lineage disappears from the app, and its saved rows stay in
 the append-only tables as history.
 
-**Refresh metadata** re-reads the systems and Databricks' own lineage. It never changes a saved revision and makes
-no LLM calls. If a saved lineage uses columns that are no longer found, Saved lineage shows a drift note.
+Unity Catalog metadata is read live when the app starts. Reading never changes a saved revision and
+makes no LLM calls. If a saved lineage uses columns that are no longer found in Unity Catalog (inside the schemas in
+scope), Saved lineage shows a drift note once the live read has finished.
 Pairs are configured in `ui_config.json` (`pairs`).
 
 Table mappings are stored with the column mappings (`lineage_mapping_groups.level = 'table'`), saved with each
@@ -235,14 +271,6 @@ and Delta itself refuses `UPDATE` and `DELETE`, so a saved version cannot be cha
 app only ever inserts the rows of versions Databricks does not have yet, which makes a re-upload after a restart
 safe. Tables made by an older release get their new columns added on start (`ALTER TABLE ... ADD COLUMNS`).
 
-### Fast start: local copy of the lineage tables
-
-Every lineage table is also kept in `.lineageiq_cache/<catalog>.<schema>/` (Parquet, gitignored). The app opens
-from that copy at once, even while the SQL warehouse is asleep (it auto-stops when idle and takes up to a minute
-to start). Changes are saved locally first and uploaded to Databricks in the background; tables not yet uploaded
-are listed in `_unsynced.txt` and uploaded on the next start, so stopping the app never loses them. On start the
-app also pulls any table changed in Databricks meanwhile. The copy is **off by default** (`LINEAGEIQ_CACHE_DIR=off`): metadata
-is saved in Databricks only. Set `LINEAGEIQ_CACHE_DIR` to a folder to turn the local copy on.
 
 ## Editing links in the preview
 
@@ -257,13 +285,51 @@ Edits are made in the **preview** of a version being built (saved versions are r
 ## Deploy to Databricks Apps
 
 1. Create the app and attach a SQL warehouse resource named `sql-warehouse`.
-2. Upload this folder (`databricks sync` or the bundle of your choice) and deploy. `app.yaml` sets the command and env;
-   Databricks installs `requirements.txt` and runs the root `npm run build`, which builds `web/`. Databricks Apps supports
-   a Node.js front end with a Python back end, so no separate front-end host is needed.
-3. Grant the app's service principal: `USE CATALOG`/`CREATE SCHEMA` (or a pre-made `lineage_metadata` schema with `ALL PRIVILEGES`),
+2. Create two things once and name them in `app.yaml`:
+   - a Unity Catalog **volume** for `LINEAGEIQ_STATE_DIR` (for example `/Volumes/main/lineage_metadata/app_state`) and give the app's service
+     principal `READ VOLUME` and `WRITE VOLUME` on it. Users' saved connections are kept there: a Databricks App's own disk is wiped on every restart;
+   - a **secret** resource named `lineageiq-secret-key` holding any long random passphrase (`LINEAGEIQ_SECRET_KEY`). It encrypts the tokens and
+     passwords inside the saved connections. Keep the passphrase: connections saved with it cannot be read without it.
+3. Upload this folder (`databricks sync` or the bundle of your choice) and deploy. `app.yaml` starts `gateway:app` and sets the env;
+   Databricks installs `requirements.txt` and runs the root `npm run build`, which builds `web/`.
+4. Grant the identity that each connection's token belongs to: `USE CATALOG`, `CREATE SCHEMA` (or a pre-made storage schema with `ALL PRIVILEGES`),
    `SELECT` on `system.access.column_lineage`, and `SELECT` on `information_schema` of the catalogs to scan.
-4. Schedule `python -m lineageiq.pipeline` as a Job (nightly) with the Oracle and Power BI env vars from `config.py`,
-   stored as secrets.
+5. Optional: schedule `python -m lineageiq.pipeline` as a Job (nightly) with the source env vars from `config.py`, stored as secrets.
+
+**Several users.** `gateway.py` gives every signed-in user (Databricks Apps sends their name in `X-Forwarded-Email`) a private copy of the
+app in its own process: their own saved connections, active connection, drafts, settings and Power BI sign-in. Nobody sees or changes another
+person's connections. A copy starts on a user's first request (a few seconds), stops after `LINEAGEIQ_IDLE_MINUTES` (default 45) without use,
+and at most `LINEAGEIQ_MAX_USERS` (default 8) run at once; raise it if the app has the memory. Saved lineages live in Databricks as before,
+so closing a copy loses nothing. There is no sign-in screen in the app: sign-in is Databricks' own. Running `uvicorn server:app` on a laptop
+is unchanged and single-user.
+
+**What is private and what is shared.** Saved lineages (the append-only tables `lineage_registry`, `lineage_versions`, `lineage_saved_*` and the
+volume snapshots) are shared by everyone who uses the same storage schema, and each app copy re-reads them from Databricks before starting
+or saving a lineage. If two people save at the same moment, the second save becomes the next version number instead of being lost.
+Everything else is one user's private working copy: drafts, mappings, edits and the collected source metadata are stored in tables suffixed
+with the user's id (for example `lineage_sessions__3fa9c2d41b7e0a55`), so two people never overwrite each other's draft. The optional AI/BI
+dashboard views in `sql/ai_bi_views.sql` read the unsuffixed working tables and so show nothing in a shared deployment; build them on the
+shared `lineage_saved_*` tables instead.
+
+**Safety limits in a deployed app** (on a laptop none of these apply; they switch on when `DATABRICKS_APP_NAME` is set or `LINEAGEIQ_RESTRICTED=1`):
+- The user's name is trusted only when the request comes through Databricks' proxy. A request without it gets HTTP 401, and a forged name has no
+  effect anywhere else (set `LINEAGEIQ_TRUST_PROXY=1` only behind your own sign-in proxy).
+- Metadata files (`TABLEAU_FILE`, `OTHER_METADATA_FILE`) are read only from the folder on the app's disk named by `LINEAGEIQ_FILES_DIR`, only `.csv` and `.json`, and
+  nothing outside that folder (links included). Leave it unset to turn file import off.
+- A connection cannot point at the app server itself, a link-local address (such as the cloud metadata service) or another reserved address.
+  `LINEAGEIQ_ALLOWED_HOSTS` (comma-separated names or `.domain` suffixes) limits connections to the hosts you list.
+
+**Things the platform decides, not the app.**
+- *Network:* the app runs in Databricks' network. A source behind a firewall or on a private network (an on-premises Oracle, a Tableau or
+  MicroStrategy server) must be reachable from there (allow-list, private link or a gateway). Cloud sources such as Power BI and Snowflake usually are.
+- *Power BI:* inside a deployed app use a service principal (tenant ID, client ID, secret) in the connection. The personal device-code sign-in
+  (`python -m lineageiq.pbi_login`) needs a terminal and is for local runs only. The tenant admin must allow service principals to use the APIs.
+- *AI scoring:* `app.yaml` uses Databricks' own model (`mosaic`), which needs no key; the app's identity needs access to that serving endpoint.
+  Groq, OpenAI or Gemini need their key and outbound internet access.
+- *Speed:* a stopped SQL warehouse needs up to a minute to start; the app loads in the background and Unity Catalog metadata is read live
+  at start, so a very large catalog takes longer. Limit it with the connection's schema setting (`UC_SCHEMAS`).
+- *Other databases:* the drivers for PostgreSQL, MySQL, SQL Server, Snowflake and Redshift are in `requirements.txt`; add the driver of any other
+  engine there. ODBC-based drivers (`pyodbc`) need system libraries a Databricks App does not have.
 
 ## Databricks Marketplace
 
@@ -280,16 +346,16 @@ with Databricks (partner or Marketplace provider program) before planning a date
 
 ## Not yet verified against live systems
 
-Oracle, Unity Catalog, Lakeflow (SDK field names), Power BI Scanner/Fabric calls, `databricks-sql-connector`
-parameterised inserts, and the Marketplace packaging have not been run against real services. The stitching,
-graph, parsers, exporters, API and UI are covered by `tests/` and a headless browser run on demo data. The Purview and
-Collibra files follow the vendors' documented formats but have not been imported into either product.
+Checked against live systems: Databricks Unity Catalog, Oracle, and Power BI through the Fabric collector. Not yet run against
+real services: Tableau, MicroStrategy, SQL databases other than Oracle (each needs its driver), the Power BI native and
+extractor collectors, and the Marketplace packaging. The Purview and Collibra files follow the vendors' documented formats
+but have not been imported into either product.
 
 
 ## What changed in 1.1
 
 - **Settings is the first tab.** Set up the environment there (mode, Databricks, Oracle, Power BI, LLM, matching) with Save and Test connection per section; secrets are masked and kept in `.env`. Unset fields show the value actually in use.
-- **Faster refresh.** Refresh runs as a background job with live progress (`POST /api/refresh`, poll `GET /api/refresh`). Metadata tables are read once and cached, only tables that changed are written back, Oracle and Power BI are collected side by side, one warehouse connection is reused, and LLM answers are cached on disk (`LINEAGEIQ_CACHE_DIR`, `LINEAGEIQ_LLM_CACHE=off` to disable). The page opens at once; data loads in the background.
+- **Faster refresh.** Refresh runs as a background job with live progress (`POST /api/refresh`, poll `GET /api/refresh`). Metadata tables are read once and cached, only tables that changed are written back, Oracle and Power BI are collected side by side, one warehouse connection is reused, and LLM answers are cached in memory for the life of the app. The page opens at once; data loads in the background.
 - **Databricks-style lineage graph is back** (Explorer, "Lineage graph"): table cards, column lists, transform nodes, hops, `+` to expand, dashed amber links for review. `GET /api/view/html` serves it as a standalone page. "Column trace" keeps the new React trace view.
 - **Everything from the earlier dashboard is back:** status bar (mode, connection, catalog.schema, LLM, thresholds), last-run metrics, impact analysis counts, review cards with evidence plus the table of all stitched links, JSON, OpenLineage, PDF, Purview and Collibra export.
 - **Nothing hard-wired.** Systems, colours, link methods, impact node types, graph defaults, setting choices and ranges live in `lineageiq/ui_config.json` (override with `LINEAGEIQ_UI_CONFIG`) and reach the UI through `GET /api/config`. Thresholds, catalogs, workers and sampling come from settings / environment.

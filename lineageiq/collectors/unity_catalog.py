@@ -1,4 +1,4 @@
-"""Unity Catalog collector: information_schema, lineage system tables, Lakeflow Connect mapping."""
+"""Unity Catalog collector: information_schema, lineage system tables, Lakeflow Connect pipelines."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Callable
 
 import pandas as pd
 
+from .. import schema as S
 from ..config import Config
 
 
@@ -54,7 +55,7 @@ class UnityCatalogCollector:
     def _ingestion(self, oracle_tables: pd.DataFrame | None) -> pd.DataFrame:
         """Lakeflow Connect pipelines -> (source table, destination table). Verify field names
         against your databricks-sdk version; schema-level objects are expanded from oracle_tables."""
-        rows = self._mapping_file()
+        rows: list[tuple] = []
         from databricks.sdk import WorkspaceClient
 
         w = WorkspaceClient()
@@ -74,15 +75,6 @@ class UnityCatalogCollector:
                         rows.append((S.SOURCE, f"{r.schema_name}.{r.table_name}",
                                      f"{s.destination_catalog}.{s.destination_schema}.{r.table_name}", p.name))
         return pd.DataFrame(rows, columns=["source_system", "source_table", "target_table", "pipeline_name"])
-
-    def _mapping_file(self) -> list[tuple]:
-        """Rows from INGESTION_MAPPING_FILE (CSV: source_system,source_table,target_table,pipeline_name)."""
-        path = self.cfg.ingestion_mapping_file
-        if not path:
-            return []
-        df = pd.read_csv(path, dtype=str).fillna("")
-        return [(r.source_system or S.SOURCE, r.source_table, r.target_table, r.pipeline_name or "mapping file")
-                for r in df.itertuples()]
 
     def collect(self, oracle_tables: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
         return {

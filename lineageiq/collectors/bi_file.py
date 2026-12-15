@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .. import guard
+
 import pandas as pd
 
 from .. import schema as S
@@ -46,7 +48,8 @@ def frames(system: str, rows: pd.DataFrame, default_container: str = "") -> dict
 
 class BIFileCollector:
     def __init__(self, system: str, path: str) -> None:
-        self.system, self.path = system, Path(path)
+        self.system = system
+        self.path = guard.check_file(path) if guard.restricted() else Path(path)  # a shared deployment reads only its own files folder
 
     def collect(self) -> dict[str, pd.DataFrame]:
         if not self.path.exists():

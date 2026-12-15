@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
@@ -23,41 +22,31 @@ from .graph import build_graph, end_to_end
 from .llm import get_llm, matches_of
 from .sampling import make_sampler, profile_estate, profiles_from_df, DEFAULT_EXCLUDE
 from .stitch import stitch
-from .store import CachedStore, DatabricksStore, LocalMirror, MemoryStore
+from .store import CachedStore, DatabricksStore, MemoryStore
 
 
 def make_store(cfg: Config):
     """The store for this config, with read caching and change detection in front."""
     if cfg.mode == "demo":
         return CachedStore(MemoryStore(), cfg.workers)
-    st = DatabricksStore(cfg.catalog, cfg.schema, cfg.warehouse_id)
+    st = DatabricksStore(cfg.catalog, cfg.schema, cfg.warehouse_id, cfg.owner)
     # tables are created (ensure_schema) by CachedStore.prepare(), which the service runs in the background
-    if cfg.cache_dir.lower() in ("", "off", "none"):
-        st.ensure_schema()
-        return CachedStore(st, cfg.workers)
-    return CachedStore(st, cfg.workers, LocalMirror(Path(cfg.cache_dir) / f"{cfg.catalog}.{cfg.schema}"))
+    st.ensure_schema()
+    return CachedStore(st, cfg.workers)
 
 
 def collect_powerbi(cfg: Config) -> dict:
-    """native: this project's Scanner-API collector; sourceiq: Source IQ's extractor, run live;
-    sourceiq-json: Source IQ sheets saved to JSON (no Power BI access needed);
-    pbip: a Power BI Project folder on disk (no Power BI access needed);
+    """native: this project's Scanner-API collector; extractor: the built-in extractor (collectors/powerbi_extractor.py), run live;
     fabric: item definitions from PBI_WORKSPACES (workspace access only, no admin settings)."""
     from .collectors.powerbi import PowerBICollector
-    from .collectors.sourceiq import SourceIQJsonCollector, SourceIQPowerBICollector
+    from .collectors.powerbi_sheets import PowerBIExtractorCollector
 
-    if cfg.pbi_collector == "sourceiq":
-        return SourceIQPowerBICollector(cfg).collect()
-    if cfg.pbi_collector == "pbip":
-        from .collectors.pbip import PbipCollector
-
-        return PbipCollector(cfg.pbip_path).collect() if cfg.pbip_path else {}
+    if cfg.pbi_collector in ("extractor", "sourceiq"):  # "sourceiq" is the older name
+        return PowerBIExtractorCollector(cfg).collect()
     if cfg.pbi_collector == "fabric":
         from .collectors.fabric import FabricCollector
 
         return FabricCollector(cfg).collect() if cfg.pbi_workspaces else {}
-    if cfg.pbi_collector == "sourceiq-json":
-        return SourceIQJsonCollector(*cfg.sourceiq_json).collect()
     return PowerBICollector(cfg).collect() if cfg.pbi_client_id else {}
 
 
@@ -122,7 +111,12 @@ def _collect_bi(cfg: Config, store, want, progress=_noop) -> dict[str, pd.DataFr
             got["Tableau"] = TableauCollector(cfg.tableau_server, cfg.tableau_site, cfg.tableau_pat_name, cfg.tableau_pat_secret).collect()
         else:
             got["Tableau"] = BIFileCollector("Tableau", cfg.tableau_file).collect()
-    if want(cfg.other_name) and cfg.other_file:
+    if want(cfg.other_name) and cfg.other_collector == "microstrategy" and cfg.mstr_url:
+        from .collectors.microstrategy import MicroStrategyCollector
+
+        progress(f"Reading {cfg.other_name} metadata", 0.38)
+        got[cfg.other_name] = MicroStrategyCollector(cfg).collect()
+    elif want(cfg.other_name) and cfg.other_file:
         progress(f"Reading {cfg.other_name} metadata", 0.38)
         got[cfg.other_name] = BIFileCollector(cfg.other_name, cfg.other_file).collect()
     if not got:
@@ -305,6 +299,7 @@ def start_session(store, lineage: dict, pairs_cfg: list[dict] | None = None, not
     lineage = {"lineage_id": ...} edits that lineage: its latest version's mapping groups and edits are copied
     in, ticked, and its table mappings stay approved. lineage = {"name", "source", "target"} starts a new one
     (its id is given now, its registry row is written when it is saved). One draft at a time."""
+    _refresh_shared(store)
     pairs_cfg = pairs_cfg if pairs_cfg is not None else _pairs_cfg()
     tables = load_all(store)
     cur = SS.open_session(tables["lineage_sessions"])
@@ -707,17 +702,25 @@ def decide_group(store, sid: str, gid: str, accept: bool) -> dict:
     return {"group_id": gid, "selected": accept, "status": sess["status"]}
 
 
+def _refresh_shared(store) -> list[str]:
+    """Saved lineage is shared: re-read it from Databricks so a new version number or name is checked against what
+    everybody has saved, not against what this app copy read when it started."""
+    return store.refresh(sorted(S.APPEND_ONLY)) if hasattr(store, "refresh") else []
+
+
 def save_version(store, sid: str, saved_by: str = "", snapshot: bool = True, name: str | None = None,
                  as_new: bool = False, catalog: str = "") -> dict:
     """Store the previewed lineage: append-only rows (never updated or deleted) plus a JSON snapshot in the
     Unity Catalog volume. The session is locked from then on.
     Saves a new version of the session's lineage (a new lineage: its first version, under `name`); a changed
     `name` renames it. as_new ("Save as") stores it as a new lineage under `name`, the original untouched."""
+    _refresh_shared(store)  # other people may have saved meanwhile
     tables = load_all(store)
     sess = _open(tables, sid, SS.PREVIEW)
     v = int(sess["version"])
-    if v <= SS.latest_version(tables["lineage_versions"]):
-        raise SS.Locked(f"Version {v} is already saved.")
+    latest = SS.latest_version(tables["lineage_versions"])
+    if v <= latest:  # someone else saved while this was being built: this one becomes the next version
+        v = latest + 1
     known = SS.lineages(tables["lineage_registry"], tables["lineage_versions"], _pairs_cfg())
     lid = SS.lineage_of(sess.get("lineage_id"))
     source, target = SS._s(sess.get("source_system")), SS._s(sess.get("target_system"))
@@ -766,7 +769,7 @@ def save_version(store, sid: str, saved_by: str = "", snapshot: bool = True, nam
     if events:
         store.append("lineage_registry", pd.DataFrame(events).reindex(columns=S.TABLES["lineage_registry"]))
     store.append("lineage_versions", ver.reindex(columns=S.TABLES["lineage_versions"]))  # last: marks the save complete
-    sessions = SS.update_session(tables["lineage_sessions"], sid, status=SS.SAVED, saved_at=saved_at, saved_by=saved_by,
+    sessions = SS.update_session(tables["lineage_sessions"], sid, version=str(v), status=SS.SAVED, saved_at=saved_at, saved_by=saved_by,
                                  lineage_id=lid, lineage_name=name)
     rebuild(store, {"lineage_sessions": sessions})
     return {"version": v, "lineage_id": lid, "name": name, "revision": revision, "groups": len(sg), "edges": len(edges),

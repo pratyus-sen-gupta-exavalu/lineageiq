@@ -1,9 +1,8 @@
 """Power BI collector: Scanner API (workspaces, datasets, tables, columns, measures, sources)
 plus report definitions (visual -> field usage) from the Fabric REST API.
 
-This is the part Source IQ already does for MicroStrategy/Tableau-style metadata. If Source IQ has a
-Power BI extractor, wrap it in a class with `collect()` returning the same pbi_* tables and use it
-instead of `PowerBICollector`; nothing else in the pipeline changes.
+The `extractor` collector (powerbi_sheets.py) is the alternative that needs no tenant-admin settings; both return
+the same pbi_* tables, so nothing else in the pipeline changes.
 
 The parse_* functions are pure and unit-tested. The HTTP calls follow the documented APIs but need
 a tenant with service-principal access to admin APIs enabled before they can be exercised.
