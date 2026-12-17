@@ -27,7 +27,7 @@ export interface Chosen { ucSide: "source" | "target" | "both"; targetKind: Kind
  *  new: a Source and a Target dropdown side by side, each offering every system including Databricks / Unity Catalog.
  *  existing: pick a saved lineage first; the side it lacks is then configured the same way. */
 export function ConnectSetup({ flow, presetId, cons, lineages, onChange, onNext }: {
-  flow: "new" | "existing"; presetId?: string; cons: ConnectionsDoc | null; lineages: LineageInfo[]; onChange: () => void; onNext: (c: Chosen) => void;
+  flow: "new" | "existing"; presetId?: string; cons: ConnectionsDoc | null; lineages: LineageInfo[]; onChange: () => void | Promise<void>; onNext: (c: Chosen) => void;
 }) {
   const cfg = useConfig();
   // the choices come from the backend: the source databases it can read, and the configured Databricks -> Target pairs
@@ -135,7 +135,7 @@ export function ConnectSetup({ flow, presetId, cons, lineages, onChange, onNext 
         if (JSON.stringify(v2) !== JSON.stringify(saved)) await api.updateConnection(sel, connName, all);
         if (cons?.active !== sel) await api.activateConnection(sel);
       }
-      onChange(); onNext({ ucSide, targetKind: tgtKind, mode, lineageId: mode === "add" ? lineageId : "", lineageName: lineageName.trim() });
+      await onChange(); onNext({ ucSide, targetKind: tgtKind, mode, lineageId: mode === "add" ? lineageId : "", lineageName: lineageName.trim() });
     } catch (e) { setErr(String(e).replace(/^Error: \d+ /, "")); } finally { setBusy(""); }
   };
 
@@ -180,9 +180,8 @@ export function ConnectSetup({ flow, presetId, cons, lineages, onChange, onNext 
     </span>);
   const arrow = <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
   // saved lineage names appear only in "Create from existing lineage"; they are offered in both dropdowns
-  const path = (l: LineageInfo) => `${l.source || "Databricks"} → ${l.target || "Databricks"}`;
   const savedOpts: Opt[] = mode === "add" ? lineages.filter((l) => !l.deleted && !l.draft && l.versions > 0 && (l.source || l.target))
-    .map((l) => ({ id: LIN + l.lineage_id, label: `${l.name} · ${path(l)}`, group: "Saved lineages" })) : [];
+    .map((l) => ({ id: LIN + l.lineage_id, label: l.name, group: "Saved lineages" })) : [];
   const sys = (o: Opt[]) => (mode === "add" ? o.map((x) => ({ ...x, group: "Systems" })) : o);
   const srcOpts: Opt[] = tgtLin ? SOURCES.filter((o) => o.id !== UC) : [...savedOpts, ...sys(SOURCES)];
   const tgtOpts: Opt[] = srcLin ? TARGETS.filter((o) => o.id !== UC) : [...savedOpts, ...sys(TARGETS)];

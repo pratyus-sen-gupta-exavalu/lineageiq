@@ -547,11 +547,11 @@ def name_matches(session_id: str, pair_id: str, blks: list[dict], col_groups: pd
             if nm.lower() in exact:
                 s, conf, why = exact[nm.lower()], 0.95, "Same column name"
             elif _norm(nm) in loose:
-                s, conf, why = loose[_norm(nm)], 0.8, "Same column name ignoring case and separators"
+                s, conf, why = loose[_norm(nm)], 0.95, "Same column name ignoring case and separators"
             else:
                 continue
             taken.add(c["id"])
-            rows.append(group_record(session_id, pair_id, [s], [c["id"]], method="exact" if conf > 0.9 else "rule",
+            rows.append(group_record(session_id, pair_id, [s], [c["id"]], method="exact" if why == "Same column name" else "rule",
                                      confidence=conf, reason=why, suggested_status=S.AUTO if conf >= auto else S.REVIEW,
                                      selected=conf >= auto, origin=SUGGESTED))
     return pd.DataFrame(rows, columns=S.TABLES["lineage_mapping_groups"])

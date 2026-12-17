@@ -29,7 +29,11 @@ export default function ExportPage({ version, shown }: { version: number; shown?
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState("");
 
-  useEffect(() => { api.nodes(level, "", lineageScope(shown)).then((o) => { setOpts(o); setNode((c) => (o.some((x) => x.id === c) ? c : o[o.length - 1]?.id ?? "")); }); }, [level, version, shown]);
+  useEffect(() => {
+    let live = true;
+    api.nodes(level, "", lineageScope(shown)).then((o) => { if (live) { setOpts(o); setNode((c) => (o.some((x) => x.id === c) ? c : o[o.length - 1]?.id ?? "")); } }).catch(() => { if (live) setOpts([]); });
+    return () => { live = false; };
+  }, [level, version, shown]);
 
   const download = async () => {
     setBusy(true); setError(""); setNotes([]);

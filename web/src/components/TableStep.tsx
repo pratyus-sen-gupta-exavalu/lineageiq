@@ -25,7 +25,7 @@ let seq = 0;
  *  column mapping, one block per ticked table mapping. */
 export function TableStep({ session, pair, systems, doc, job, onStarted, onReload, onApproved }: {
   session: SessionInfo; pair: SessionPair; systems: Record<string, string>; doc: SessionMap; job: Job | undefined; onStarted: (j: Job) => void;
-  onReload: () => void; onApproved: (text: string) => void;
+  onReload: () => void; onApproved: (text: string) => void | Promise<void>;
 }) {
   const colors = useColors();
   const [rows, setRows] = useState<Row[]>([]);
@@ -89,13 +89,13 @@ export function TableStep({ session, pair, systems, doc, job, onStarted, onReloa
     return true;
   };
 
-  const suggest = async () => { setMsg(null); try { onStarted(await api.suggest(sid, pair.id)); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  const suggest = async () => { setBusy("suggest"); setMsg(null); try { onStarted(await api.suggest(sid, pair.id)); } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(""); } };
   const save = async (approve: boolean) => {
     setBusy(approve ? "approve" : "draft"); setMsg(null);
     try {
       const res = await api.saveTables(sid, pair.id, rows.filter(complete).map((r) => ({
         group_id: r.group_id, sources: r.sources, targets: r.targets, transform: r.transform, selected: r.selected })), approve);
-      if (approve) onApproved(`Table mapping approved: ${res.ticked} table mapping(s). Now map the columns inside each one${res.column_suggestions ? ` (${res.column_suggestions} same-name column suggestion(s) added)` : ""}.`);
+      if (approve) await onApproved(`Table mapping approved: ${res.ticked} table mapping(s). Now map the columns inside each one${res.column_suggestions ? ` (${res.column_suggestions} same-name column suggestion(s) added)` : ""}.`);
       else { setMsg({ ok: true, text: `Draft saved: ${res.ticked} of ${res.tables} table mappings ticked.` }); onReload(); }
     } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(""); }
   };
@@ -113,8 +113,8 @@ export function TableStep({ session, pair, systems, doc, job, onStarted, onReloa
           <div className="text-sm font-semibold">Step 1 of 2 · Table mapping</div>
           <div className="text-xs text-muted-foreground">Which {pair.source}{systems[pair.source] ? ` (${systems[pair.source]})` : ""} tables feed which {pair.target}{systems[pair.target] ? ` (${systems[pair.target]})` : ""} tables. Once approved, you map the columns inside each one.</div>
         </div>
-        <Button size="sm" variant="outline" disabled={running} onClick={suggest}>
-          {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />}{suggesting ? `${job?.step ?? "Working"}…` : rows.length ? "Regenerate suggestions" : "Suggest mappings"}</Button>
+        <Button size="sm" variant="outline" disabled={running || !!busy} onClick={suggest}>
+          {suggesting || busy === "suggest" ? <Loader2 className="animate-spin" /> : <Sparkles />}{suggesting ? `${job?.step ?? "Working"}…` : busy === "suggest" ? "Starting…" : rows.length ? "Regenerate suggestions" : "Suggest mappings"}</Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="relative"><Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter tables" className="h-8 w-44 pl-8" /></div>
           <div className="flex rounded-md border p-0.5">

@@ -709,7 +709,7 @@ class LineageService:
     def effective_settings(self) -> dict[str, str]:
         """What each setting is actually using right now (saved value, environment, or built-in default)."""
         c = self.cfg
-        return {"LINEAGEIQ_MODE": c.mode, "LINEAGEIQ_CATALOG": c.uc_catalogs[0] if c.uc_catalogs else c.catalog, "LINEAGEIQ_STORE_CATALOG": c.catalog, "LINEAGEIQ_SCHEMA": c.schema,
+        return {"LINEAGEIQ_MODE": c.mode, "LINEAGEIQ_CATALOG": c.uc_catalogs[0] if c.uc_catalogs else c.catalog, "LINEAGEIQ_SCHEMA": c.schema,
                 "UC_CATALOGS": ",".join(c.uc_catalogs), "DATABRICKS_WAREHOUSE_ID": c.warehouse_id,
                 "LLM_PROVIDER": c.llm_provider, "LLM_MODEL": c.llm_model, "AUTO_THRESHOLD": f"{c.auto_threshold:.2f}",
                 "REVIEW_THRESHOLD": f"{c.review_threshold:.2f}", "SAMPLE_MATCHING": "on" if c.sample_matching else "off",

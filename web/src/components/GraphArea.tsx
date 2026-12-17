@@ -49,16 +49,22 @@ export function GraphArea({ version, scope, height }: { version: number; scope: 
   const [over, setOver] = useState<Trace | null>(null);
   const [error, setError] = useState("");
 
+  // another lineage or view type: drop the old picture at once; a plain refresh keeps it until the new one is there
+  useEffect(() => { setView(null); setOver(null); }, [type, key]);
   useEffect(() => {
     if (type !== "column") return;
+    let live = true;   // an answer that arrives after the choice changed again is ignored
     setError("");
-    api.view(review, scope).then((v) => { setView(v); setFocus((f) => (f === "all" || v.payload.cards.some((c) => c.id === f) ? f : v.default_focus ?? "all")); })
-      .catch((e) => setError(String(e)));
+    api.view(review, scope).then((v) => { if (live) { setView(v); setFocus((f) => (f === "all" || v.payload.cards.some((c) => c.id === f) ? f : v.default_focus ?? "all")); } })
+      .catch((e) => { if (live) setError(String(e)); });
+    return () => { live = false; };
   }, [type, review, version, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (type === "column") return;
-    setOver(null); setError("");
-    api.overview(type, review, scope).then(setOver).catch((e) => { setError(String(e)); setOver({ start: "", level: "table", cards: [], edges: [] }); });
+    let live = true;
+    setError("");
+    api.overview(type, review, scope).then((o) => { if (live) setOver(o); }).catch((e) => { if (live) { setError(String(e)); setOver({ start: "", level: "table", cards: [], edges: [] }); } });
+    return () => { live = false; };
   }, [type, review, version, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cards = [...(view?.payload.cards ?? [])].sort((a, b) => a.system.localeCompare(b.system) || a.subtitle.localeCompare(b.subtitle) || a.title.localeCompare(b.title));

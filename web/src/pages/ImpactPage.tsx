@@ -15,14 +15,23 @@ export default function ImpactPage({ version, shown }: { version: number; shown?
   const [imp, setImp] = useState<Impact | null>(null);
   const starts = colors.impactStart;
 
+  useEffect(() => { setImp(null); }, [shown]);   // another lineage: not the previous one's impact
   useEffect(() => {
+    let live = true;
     api.nodes("column", "", lineageScope(shown)).then((o) => {
+      if (!live) return;
       const src = o.filter((x) => starts.includes(x.system));
       setOpts(src);
       setCol((c) => (src.some((x) => x.id === c) ? c : src[0]?.id ?? ""));
-    });
+    }).catch(() => { if (live) setOpts([]); });
+    return () => { live = false; };
   }, [version, shown]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (col) api.impact(col, lineageScope(shown)).then(setImp); }, [col, version, shown]);
+  useEffect(() => {
+    if (!col) return;
+    let live = true;
+    api.impact(col, lineageScope(shown)).then((x) => { if (live) setImp(x); }).catch(() => { if (live) setImp(null); });
+    return () => { live = false; };
+  }, [col, version, shown]);
 
   const c = imp?.counts;
   return (

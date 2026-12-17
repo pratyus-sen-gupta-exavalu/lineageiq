@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, ArrowRight, CheckCircle2, Link2, Table2, Columns3, FlaskConical } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Link2, Table2, Columns3, FlaskConical, Loader2 } from "lucide-react";
 import { api, lineageScope, type Dashboard } from "@/lib/api";
 import { useColors } from "@/lib/config";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,8 +30,17 @@ function Meter({ pct }: { pct: number }) {
 export default function DashboardPage({ version, shown, goto }: { version: number; shown?: string | null; goto: (t: string) => void }) {
   const [d, setD] = useState<Dashboard | null>(null);
   const colors = useColors();
-  useEffect(() => { api.dashboard(lineageScope(shown)).then(setD); }, [version, shown]);
-  if (!d) return <div className="text-sm text-muted-foreground">Loading…</div>;
+  const [err, setErr] = useState("");
+  useEffect(() => { setD(null); }, [shown]);   // another lineage: no numbers of the previous one while the new ones load
+  useEffect(() => {
+    let live = true;
+    setErr("");
+    api.dashboard(lineageScope(shown)).then((x) => { if (live) setD(x); }).catch((e) => { if (live) setErr(String(e).replace(/^Error: \d+ /, "")); });
+    return () => { live = false; };
+  }, [version, shown]);
+  if (!d) return err
+    ? <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">Could not load the dashboard: {err}</div>
+    : <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading dashboard…</div>;
   const k = d.kpis;
   return (
     <div className="space-y-5">

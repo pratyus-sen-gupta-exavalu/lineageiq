@@ -154,7 +154,7 @@ export function ConnectionForm({ id, onSaved, onDeleted, onCancel }: {
 }
 
 /** App-wide settings (all connections): the LLM and the matching thresholds, saved to .env. */
-export function AppSettingsPanel({ onSaved }: { onSaved: () => void }) {
+export function AppSettingsPanel({ onSaved }: { onSaved: () => void | Promise<void> }) {
   const cfg = useConfig();
   const [open, setOpen] = useState(false);
   const [doc, setDoc] = useState<SettingsDoc | null>(null);
@@ -174,7 +174,7 @@ export function AppSettingsPanel({ onSaved }: { onSaved: () => void }) {
       }
       await api.saveSettings(shown);
       const d = await api.settings(); setDoc(d); setVals(d.sections);
-      setMsg((m) => ({ ...m, [sec]: { ok: true, message: "Saved." } })); onSaved();
+      setMsg((m) => ({ ...m, [sec]: { ok: true, message: "Saved." } })); await onSaved();
     } catch (e) { setMsg((m) => ({ ...m, [sec]: { ok: false, message: String(e) } })); } finally { setBusy(""); }
   };
   const test = async (sec: string) => {

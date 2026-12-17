@@ -520,7 +520,7 @@ def _extra_cross(cfg: Config, tables: dict[str, pd.DataFrame], pair: dict, cross
             k = "".join(ch for ch in c.column_name.lower() if ch.isalnum())
             if k not in loose:
                 continue
-            sc, method, conf, why = loose[k], "rule", 0.8, "Same column name ignoring case and separators"
+            sc, method, conf, why = loose[k], "rule", 0.95, "Same column name ignoring case and separators"
         s_id, t_id = S.uc_col(st, sc), S.bi_col(system, c.container, c.table_name, c.column_name)
         rows.append({"map_id": S.map_id(s_id, t_id), "source_node": s_id, "target_node": t_id, "source_system": P.HUB,
                      "source_table": st, "source_column": sc, "tgt_system": system, "tgt_table": f"{c.container}/{c.table_name}",

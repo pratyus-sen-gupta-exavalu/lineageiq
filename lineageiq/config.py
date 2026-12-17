@@ -43,7 +43,7 @@ def _json_env(name: str) -> dict:
 class Config:
     mode: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_MODE", "databricks"))  # demo | databricks
     # where saved lineages are stored (<catalog>.<schema>); blank store catalog = the Unity Catalog the lineage works in
-    catalog: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_STORE_CATALOG") or os.environ.get("LINEAGEIQ_CATALOG", "main"))
+    catalog: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_CATALOG", "main"))  # the connection's own catalog: nothing is stored in another one
     schema: str = field(default_factory=lambda: os.environ.get("LINEAGEIQ_SCHEMA", "lineage_metadata"))
     warehouse_id: str = field(default_factory=lambda: os.environ.get("DATABRICKS_WAREHOUSE_ID", ""))
     # one user of a shared deployment: their drafts and working tables are kept apart from everybody else's (set by gateway.py)

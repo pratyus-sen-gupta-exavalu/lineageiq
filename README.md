@@ -178,9 +178,8 @@ file `connections/<id>.env` (folder: `LINEAGEIQ_CONNECTIONS_DIR`); `.env` keeps 
 thresholds) and `ACTIVE_CONNECTION`. Secrets are masked in every response. A new connection is named
 `<catalog> · <host>` automatically. Saved lineage and Search lineage appear only once a connection is saved.
 Everything the app stores in Databricks (saved lineages, drafts and the collected Oracle / Power BI / Tableau / other-tool metadata) is
-kept in one place, which is not a screen setting: `LINEAGEIQ_STORE_CATALOG` and `LINEAGEIQ_SCHEMA` in `.env` (default `workspace.lineage_metadata`;
-blank catalog = the connection's catalog). Edit those two lines and restart to move it; a new location starts empty and the old tables stay
-where they are. Unity Catalog metadata is never stored: it is read live from `information_schema`.
+kept in one place, which is not a screen setting: the schema `LINEAGEIQ_SCHEMA` (default `lineage_metadata`) inside the connection's own catalog. The app never creates or uses another catalog.
+Edit that line in `.env` and restart to use another schema in the same catalog; a new schema starts empty and the old tables stay where they are. Unity Catalog metadata is never stored: it is read live from `information_schema`.
 
 **Metadata.** Databricks metadata is read **live** from `<catalog>.information_schema` and the lineage system
 tables at every start and refresh, and never copied (`uc_columns`, `uc_lineage`, `uc_sql_objects` stay in memory).

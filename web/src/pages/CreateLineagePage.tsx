@@ -28,9 +28,9 @@ function Step({ n, title, children }: { n: number; title: string; children?: Rea
 
 /** "+ Create lineage", all on one tab: 1 configure source and target side by side -> Next -> Map tables ->
  *  Map columns -> Preview -> name it and Save -> the Lineage Explorer (Saved lineage) opens on it. */
-export default function CreateLineagePage({ status, doc, version, job, onStarted, onChange, goto, onSaved }: {
-  status: Info | null; doc: SessionsDoc | null; version: number; job: Job | undefined;
-  onStarted: (j: Job) => void; onChange: () => void; goto: (tab: string) => void; onSaved: (lineageId: string) => void;
+export default function CreateLineagePage({ status, doc, loading, version, job, onStarted, onChange, goto, onSaved }: {
+  status: Info | null; doc: SessionsDoc | null; loading: boolean; version: number; job: Job | undefined;
+  onStarted: (j: Job) => void; onChange: () => void | Promise<void>; goto: (tab: string) => void; onSaved: (lineageId: string) => void;
 }) {
   const [cons, setCons] = useState<ConnectionsDoc | null>(null);
   const [pending, setPending] = useState<Chosen | null>(null);
@@ -58,7 +58,8 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
     try {
       const d = await api.startSession(lineageId ? { lineage_id: lineageId, name: lineageName, source, target } : { name: lineageName, source, target });
       if (d.session) setStartedId(d.session.lineage_id);
-      setPending(null); setFlow(""); setPresetId(""); onChange();
+      await onChange();   // the builder opens once the screen has the new draft, never the start screen in between
+      setPending(null); setFlow(""); setPresetId("");
     }
     catch (e) { setPending(null); setMsg({ ok: false, text: String(e).replace(/^Error: \d+ /, "") }); } finally { setStarting(false); }
   };
@@ -78,7 +79,10 @@ export default function CreateLineagePage({ status, doc, version, job, onStarted
       {msg && <div className={cn("flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm", msg.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800")}>
         <span className="break-words">{msg.text}</span><button onClick={() => setMsg(null)} aria-label="Dismiss"><X className="h-4 w-4" /></button></div>}
 
-      {s && (s.is_new || s.lineage_id === startedId) ? (
+      {loading && !s && !pending && !starting ? (
+        <Card><CardContent className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />{status?.loading ? "Connecting and reading metadata…" : "Loading…"}</CardContent></Card>
+      ) : s && (s.is_new || s.lineage_id === startedId) ? (
         <div className="space-y-2">
           <Step n={2} title="Build the lineage"><span className="text-xs text-muted-foreground">Map tables<ArrowRight className="mx-1 inline h-3 w-3" />Map columns<ArrowRight className="mx-1 inline h-3 w-3" />Preview<ArrowRight className="mx-1 inline h-3 w-3" />name it and Save</span></Step>
           <LineageBuilder session={s} systems={doc?.systems ?? {}} version={version} job={job} onStarted={onStarted} onChange={onChange}
