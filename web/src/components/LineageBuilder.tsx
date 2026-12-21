@@ -62,32 +62,33 @@ function SaveDialog({ session, busy, onSave, onClose }: {
 /** Map tables -> Map columns -> Preview -> Save, for creating a lineage and for editing a saved one. */
 export function LineageBuilder({ session, systems, version, job, onStarted, onChange, onDone }: {
   session: SessionInfo; systems: Record<string, string>; version: number; job: Job | undefined;
-  onStarted: (j: Job) => void; onChange: () => void; onDone: (text: string, lineageId?: string) => void;
+  onStarted: (j: Job) => void; onChange: () => void | Promise<void>; onDone: (text: string, lineageId?: string) => void;
 }) {
   const colors = useColors();
   const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<"" | "back" | "discard">("");   // which button was pressed, for its spinner
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const s = session;
 
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setMsg(null);
-    try { await fn(); onChange(); } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(false); }
+  const run = async (fn: () => Promise<unknown>, what: "" | "back" | "discard" = "") => {
+    setBusy(true); setDoing(what); setMsg(null);
+    try { await fn(); await onChange(); } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(false); setDoing(""); }
   };
   const save = async (name: string, asNew: boolean) => {
     setBusy(true); setMsg(null);
     try {
       const r = await api.saveVersion(s.session_id, name, asNew);
+      await onChange();   // the saved lineage is in the list before the dialog closes and the page moves on
       setSaving(false);
       onDone(asNew || s.is_new || s.extends ? `Saved “${r.name}” as a new lineage (${r.edges} links). It is in Saved lineage now.`
         : `Saved “${r.name}” as version ${r.revision} (${r.edges} links).`, r.lineage_id);
-      onChange();
     } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(false); }
   };
   const discard = () => {
     if (!window.confirm(s.is_new ? `Discard the new lineage “${s.lineage_name}”? Nothing has been saved yet.`
       : `Discard your changes to “${s.lineage_name}”? The saved lineage stays as it is.`)) return;
-    run(async () => { await api.discardSession(s.session_id); onDone(s.is_new ? "The new lineage was discarded." : "Your changes were discarded."); });
+    run(async () => { await api.discardSession(s.session_id); onDone(s.is_new ? "The new lineage was discarded." : "Your changes were discarded."); }, "discard");
   };
 
   const header = (
@@ -108,10 +109,10 @@ export function LineageBuilder({ session, systems, version, job, onStarted, onCh
           <Stepper status={s.status} tablesDone={s.pairs.every((p) => p.tables_approved)} />
         </div>
         {s.status === "preview" && <>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.setStep(s.session_id, "draft"))}><ArrowLeft />Back to mapping</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.setStep(s.session_id, "draft"), "back")}>{doing === "back" ? <Loader2 className="animate-spin" /> : <ArrowLeft />}Back to mapping</Button>
           <Button size="sm" disabled={busy} onClick={() => setSaving(true)}><Save />Save lineage…</Button>
         </>}
-        <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground hover:text-red-600" disabled={busy} onClick={discard}><Trash2 />Discard</Button>
+        <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground hover:text-red-600" disabled={busy} onClick={discard}>{doing === "discard" ? <Loader2 className="animate-spin" /> : <Trash2 />}Discard</Button>
       </div>
       {msg && <div className={cn("flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm", msg.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800")}>
         <span className="break-words">{msg.text}</span><button onClick={() => setMsg(null)} aria-label="Dismiss"><X className="h-4 w-4" /></button></div>}

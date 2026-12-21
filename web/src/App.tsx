@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { Activity, BarChart3, Download, GitBranch, Network, Plus, RefreshCw, Terminal, Waypoints, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Activity, BarChart3, Download, GitBranch, Loader2, Network, Plus, Terminal, Waypoints, X } from "lucide-react";
 import { api, type Info, type SessionsDoc } from "@/lib/api";
 import { ConfigContext, type UiConfig } from "@/lib/config";
+import { ActivityBar } from "@/components/ActivityBar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -25,6 +26,11 @@ function NoData({ info, goto }: { info: Info | null; goto: (t: string) => void }
       <div className="mt-5 flex justify-center"><Button onClick={() => goto("create")}><Plus />Create lineage</Button></div>
     </div>
   );
+}
+
+/** Shown while the server state is still being read, so a page never claims "nothing saved" before it knows. */
+function Loading({ what = "Loading…" }: { what?: string }) {
+  return <div className="mx-auto mt-6 flex max-w-xl items-center justify-center gap-2 rounded-xl border bg-card p-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{what}</div>;
 }
 
 const ALL = "__all__";
@@ -53,21 +59,28 @@ export default function App() {
   const [shown, setShown] = useState<string | null>(null); // the saved lineage Dashboard / Impact / Export show (null: all)
   const [openId, setOpenId] = useState<string | null>(null); // a lineage just saved: Saved lineage opens it in the explorer
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false); // the first look at the server's state is complete
+  const looks = useRef(0);
 
+  /** Read the server's state: status and the lineages together, applied in one go. A slower, older answer never replaces a newer one,
+   *  and the page never sees "loading finished" with the lineage list still missing. */
   const load = useCallback(async () => {
+    const id = ++looks.current;
     try {
       const i = await api.status();
+      const s = i.connected && !i.loading ? await api.sessions().catch(() => null) : i.connected ? undefined : null;
+      if (id !== looks.current) return i;   // a newer look is under way: its answer wins
       setInfo(i);
-      if (i.connected && !i.loading) setSessions(await api.sessions().catch(() => null));
+      if (s !== undefined) setSessions(s);
+      setLoaded(true);
       return i;
-    } catch (e) { setError(String(e)); }
+    } catch (e) { if (id === looks.current) { setError(String(e)); setLoaded(true); } }
   }, []);
 
   useEffect(() => {
     api.config().then(setCfg).catch((e) => setError(String(e)));
     load();
   }, [load]);
-  useEffect(() => { if (cfg) load(); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // poll while the server is loading or a refresh job runs
   const running = info?.job.state === "running" || info?.loading;
@@ -80,11 +93,9 @@ export default function App() {
     return () => clearInterval(t);
   }, [running, cfg, load]);
 
-  const refresh = async () => {
-    setError("");
-    try { const j = await api.startRefresh(); setInfo((i) => (i ? { ...i, job: j } : i)); } catch (e) { setError(String(e)); }
-  };
-  const changed = () => setVersion((v) => v + 1);
+  /** Something changed on the server: pages reload, and this resolves once the lineage list is fresh, so a button keeps
+   *  its spinner until the screen shows the result. */
+  const changed = useCallback(async () => { setVersion((v) => v + 1); await load(); }, [load]);
   // "saved" and "search" are the two parts of the Lineage explorer tab
   const goto = (t: string) => { if (t === "saved" || t === "search") { setSub(t); setTab("explorer"); } else setTab(t); };
 
@@ -92,7 +103,8 @@ export default function App() {
   const job = info?.job;
   const saved = !!info?.connection?.saved;
   const anySaved = !!sessions?.lineages.some((l) => l.versions > 0);
-  const body = (el: React.ReactNode) => (!anySaved ? <NoData info={info} goto={goto} /> : <><LineagePicker doc={sessions} shown={shown} setShown={setShown} />{el}</>);
+  const waiting = !loaded || !!info?.loading;   // still reading: show that, not "nothing saved"
+  const body = (el: React.ReactNode) => (waiting ? <Loading what="Loading lineage…" /> : !anySaved ? <NoData info={info} goto={goto} /> : <><LineagePicker doc={sessions} shown={shown} setShown={setShown} />{el}</>);
   const started = (j: import("@/lib/api").Job) => setInfo((i) => (i ? { ...i, job: j } : i));
   const ready = !!info?.connected && !info?.loading;
   // a lineage picked for Dashboard etc. that was deleted meanwhile falls back to all
@@ -101,6 +113,7 @@ export default function App() {
 
   return (
     <ConfigContext.Provider value={cfg}>
+      <ActivityBar />
       <div className="min-h-screen">
         <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur">
           <div className="container flex h-14 items-center gap-4">
@@ -116,7 +129,6 @@ export default function App() {
                   <Badge variant="outline">LLM: {info.llm}{info.llm_model ? ` · ${info.llm_model}` : ""}</Badge>
                   <Badge variant="outline">auto ≥ {info.auto_threshold.toFixed(2)} · review ≥ {info.review_threshold.toFixed(2)}</Badge>
                 </div>)}
-              <Button size="sm" onClick={refresh} disabled={running}><RefreshCw className={running ? "animate-spin" : ""} />{running ? "Working…" : "Refresh metadata"}</Button>
             </div>
           </div>
           {job?.state === "running" && (
@@ -137,11 +149,11 @@ export default function App() {
               <TabsTrigger value="export"><Download />Export</TabsTrigger>
               <TabsTrigger value="api"><Terminal />API console</TabsTrigger>
             </TabsList>
-            <TabsContent value="create"><CreateLineagePage status={info} doc={ready ? sessions : null} version={version} job={job} onStarted={started} onChange={changed} goto={goto}
-              onSaved={(id) => { setOpenId(id); changed(); goto("saved"); }} /></TabsContent>
+            <TabsContent value="create"><CreateLineagePage status={info} doc={ready ? sessions : null} loading={waiting} version={version} job={job} onStarted={started} onChange={changed} goto={goto}
+              onSaved={(id) => { setOpenId(id); goto("saved"); }} /></TabsContent>
             {saved && <TabsContent value="explorer">{ready
               ? <LineageExplorerPage sub={sub} setSub={setSub} doc={sessions} version={version} job={job} onStarted={started} onChange={changed} goto={goto} openId={openId} onOpened={() => setOpenId(null)} />
-              : <NoData info={info} goto={goto} />}</TabsContent>}
+              : waiting ? <Loading what="Loading lineage…" /> : <NoData info={info} goto={goto} />}</TabsContent>}
             <TabsContent value="dashboard">{body(<DashboardPage version={version} shown={shown} goto={goto} />)}</TabsContent>
             <TabsContent value="impact">{body(<ImpactPage version={version} shown={shown} />)}</TabsContent>
             <TabsContent value="export">{body(<ExportPage version={version} shown={shown} />)}</TabsContent>

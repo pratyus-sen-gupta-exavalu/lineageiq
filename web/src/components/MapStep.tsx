@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Link2, Loader2, Plus, RotateCcw, Save, Scissors, Search, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { api, type Job, type MapTablePair, type SessionInfo, type SessionMap } from "@/lib/api";
 import { useColors } from "@/lib/config";
@@ -24,7 +24,7 @@ const complete = (r: Row) => r.sources.length > 0 && r.targets.length > 0;
 let seq = 0;
 
 export function MapStep({ session, systems, version, job, onStarted, onChange, header }: {
-  session: SessionInfo; systems: Record<string, string>; version: number; job: Job | undefined; onStarted: (j: Job) => void; onChange: () => void;
+  session: SessionInfo; systems: Record<string, string>; version: number; job: Job | undefined; onStarted: (j: Job) => void; onChange: () => void | Promise<void>;
   header?: React.ReactNode;
 }) {
   const colors = useColors();
@@ -41,14 +41,18 @@ export function MapStep({ session, systems, version, job, onStarted, onChange, h
   // reset the box only when the part changes or its saved name does, never on a background refresh (that erased what was being typed)
   useEffect(() => { setPname(savedName); }, [active, savedName]);
 
-  const load = (pid: string) => api.sessionMap(sid, pid).then((d) => {
+  const wanted = useRef(active);   // the part whose mappings are being loaded: an answer for any other part is ignored
+  const load = (pid: string) => { wanted.current = pid; return api.sessionMap(sid, pid).then((d) => {
+    if (wanted.current !== pid) return;
     setDoc(d);
     setRows(d.groups.flatMap((g) => g.rows.map((r) => ({
       key: `r${seq++}`, tp: g.id, group_id: r.group_id, sources: r.sources, targets: r.targets, transform: r.transform, selected: r.selected,
       origin: r.origin, method: r.method, confidence: r.confidence, reason: r.reason, suggested_status: r.suggested_status,
       saved: sig(r), mark: false,
     }))));
-  }).catch((e) => setMsg({ ok: false, text: String(e) }));
+  }).catch((e) => { if (wanted.current === pid) setMsg({ ok: false, text: String(e) }); }); };
+  // another part (or another draft): drop the old part's mappings at once instead of showing them under the new tab
+  useEffect(() => { setDoc(null); setRows([]); }, [active, sid]);
   useEffect(() => { if (active) load(active); }, [active, version, sid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tps = useMemo(() => new Map((doc?.groups ?? []).map((g) => [g.id, g])), [doc]);
@@ -120,20 +124,20 @@ export function MapStep({ session, systems, version, job, onStarted, onChange, h
     if (unsaved && !window.confirm(`${unsaved} unsaved change(s) on ${pair?.label} will be lost. Switch anyway?`)) return;
     setMsg(null); setActive(pid);
   };
-  const suggest = async () => { setMsg(null); try { onStarted(await api.suggest(sid, active)); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  const suggest = async () => { setBusy("suggest"); setMsg(null); try { onStarted(await api.suggest(sid, active)); } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(""); } };
   const save = async (approve: boolean) => {
     setBusy(approve ? "approve" : "draft"); setMsg(null);
     try {
       const res = await api.saveGroups(sid, active, rows.filter(complete).map((r) => ({
         group_id: r.group_id, sources: r.sources, targets: r.targets, transform: r.transform, selected: r.selected })), approve);
       if (!approve) setMsg({ ok: true, text: `Draft saved: ${res.ticked} of ${res.groups} mappings ticked. Nothing is in the lineage until you approve and save it.` });
-      onChange();
+      await onChange();
     } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(""); }
   };
   const blocked = session.pairs.filter((p) => !p.tables_approved);
   const saveName = async () => {
     setBusy("name"); setMsg(null);
-    try { await api.namePair(sid, active, pname.trim()); setMsg({ ok: true, text: pname.trim() ? `Named “${pname.trim()}”.` : "Name cleared." }); onChange(); }
+    try { await api.namePair(sid, active, pname.trim()); await onChange(); setMsg({ ok: true, text: pname.trim() ? `Named “${pname.trim()}”.` : "Name cleared." }); }
     catch (e) { setMsg({ ok: false, text: String(e).replace(/^Error: \d+ /, "") }); } finally { setBusy(""); }
   };
   // Approve: with every table mapping approved it goes to the preview; otherwise it saves this part and moves on to the next one
@@ -143,13 +147,14 @@ export function MapStep({ session, systems, version, job, onStarted, onChange, h
     try {
       await api.saveGroups(sid, active, rows.filter(complete).map((r) => ({ group_id: r.group_id, sources: r.sources, targets: r.targets, transform: r.transform, selected: r.selected })), false);
       const next = blocked[0];
-      onChange(); setActive(next.id);
+      await onChange(); setActive(next.id);
       setMsg({ ok: true, text: `Column mapping of ${pair?.label} saved. Next: approve the table mapping of ${next.label}, then its columns.` });
     } catch (e) { setMsg({ ok: false, text: String(e).replace(/^Error: \d+ /, "") }); } finally { setBusy(""); }
   };
   const reopenTables = async () => {
     if (unsaved && !window.confirm(`${unsaved} unsaved column change(s) will be lost. Go back to the table mapping?`)) return;
-    try { await api.reopenTables(sid, active); setMsg(null); await load(active); onChange(); } catch (e) { setMsg({ ok: false, text: String(e) }); }
+    setBusy("reopen");
+    try { await api.reopenTables(sid, active); setMsg(null); await Promise.all([load(active), onChange()]); } catch (e) { setMsg({ ok: false, text: String(e) }); } finally { setBusy(""); }
   };
 
   const tablePair = (g: MapTablePair) => {
@@ -256,7 +261,11 @@ export function MapStep({ session, systems, version, job, onStarted, onChange, h
 
       {pair && doc && !doc.tables.approved && (
         <TableStep session={session} pair={pair} systems={systems} doc={doc} job={job} onStarted={onStarted} onReload={() => load(active)}
-          onApproved={(text) => { setMsg({ ok: true, text }); load(active); onChange(); }} />
+          onApproved={async (text) => { await Promise.all([load(active), onChange()]); setMsg({ ok: true, text }); }} />
+      )}
+
+      {pair && !doc && !msg && (
+        <div className="flex items-center justify-center gap-2 rounded-xl border bg-card p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading mappings…</div>
       )}
 
       {pair && doc && doc.tables.approved && (
@@ -265,12 +274,12 @@ export function MapStep({ session, systems, version, job, onStarted, onChange, h
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
             <span className="shrink-0">Step 1 · Table mapping approved: <b>{doc.groups.length}</b> table mapping(s)</span>
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{doc.groups.slice(0, 3).map((g) => `${g.source.name} → ${g.target.name}`).join(" · ")}{doc.groups.length > 3 ? " · …" : ""}</span>
-            <Button size="sm" variant="outline" className="h-7 shrink-0" onClick={reopenTables}><ArrowLeft />Edit table mapping</Button>
+            <Button size="sm" variant="outline" className="h-7 shrink-0" disabled={!!busy} onClick={reopenTables}>{busy === "reopen" ? <Loader2 className="animate-spin" /> : <ArrowLeft />}Edit table mapping</Button>
           </div>
           <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
             <div className="text-sm font-semibold">Step 2 of 2 · Column mapping</div>
-            <Button size="sm" variant="outline" disabled={running} onClick={suggest}>
-              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />}{suggesting ? `${job?.step ?? "Working"}…` : rows.length ? "Regenerate suggestions" : "Suggest mappings"}</Button>
+            <Button size="sm" variant="outline" disabled={running || !!busy} onClick={suggest}>
+              {suggesting || busy === "suggest" ? <Loader2 className="animate-spin" /> : <Sparkles />}{suggesting ? `${job?.step ?? "Working"}…` : busy === "suggest" ? "Starting…" : rows.length ? "Regenerate suggestions" : "Suggest mappings"}</Button>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <div className="relative"><Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter columns or tables" className="h-8 w-52 pl-8" /></div>
               <div className="flex rounded-md border p-0.5">

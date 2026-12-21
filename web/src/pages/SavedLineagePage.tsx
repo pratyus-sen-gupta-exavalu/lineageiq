@@ -15,7 +15,7 @@ const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleStr
 
 /** The connection's saved lineages: view, edit or delete each one. */
 export default function SavedLineagePage({ doc, version, job, onStarted, onChange, goto, openId, onOpened }: {
-  doc: SessionsDoc | null; version: number; job: Job | undefined; onStarted: (j: Job) => void; onChange: () => void; goto: (tab: string) => void;
+  doc: SessionsDoc | null; version: number; job: Job | undefined; onStarted: (j: Job) => void; onChange: () => void | Promise<void>; goto: (tab: string) => void;
   openId?: string | null; onOpened?: () => void;   // a just-saved lineage to open straight in the explorer
 }) {
   const colors = useColors();
@@ -27,7 +27,7 @@ export default function SavedLineagePage({ doc, version, job, onStarted, onChang
     const l = openId ? doc?.lineages.find((x) => x.lineage_id === openId && x.versions > 0) : null;
     if (l) { setViewing(l); setOpen(l.lineage_id); onOpened?.(); }
   }, [openId, doc]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!doc) return <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
+  if (!doc) return <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading lineages…</div>;
   const s = doc.session;
   const systems = doc.systems ?? {};
   const list = doc.lineages;
@@ -35,13 +35,13 @@ export default function SavedLineagePage({ doc, version, job, onStarted, onChang
   const edit = async (l: LineageInfo) => {
     if (s?.lineage_id === l.lineage_id) { if (s.is_new) goto("create"); return; }
     setBusy(l.lineage_id); setMsg(null);
-    try { await api.startSession({ lineage_id: l.lineage_id }); onChange(); }
+    try { await api.startSession({ lineage_id: l.lineage_id }); await onChange(); }
     catch (e) { setMsg({ ok: false, text: String(e).replace(/^Error: \d+ /, "") }); } finally { setBusy(""); }
   };
   const remove = async (l: LineageInfo) => {
     if (!window.confirm(`Delete the lineage “${l.name}”?\n\nIt disappears from the app. Its saved versions stay in the append-only Databricks tables as history.`)) return;
     setBusy(l.lineage_id); setMsg(null);
-    try { await api.deleteLineage(l.lineage_id); setOpen(null); setMsg({ ok: true, text: `Deleted “${l.name}”.` }); onChange(); }
+    try { await api.deleteLineage(l.lineage_id); await onChange(); setOpen(null); setMsg({ ok: true, text: `Deleted “${l.name}”.` }); }
     catch (e) { setMsg({ ok: false, text: String(e).replace(/^Error: \d+ /, "") }); } finally { setBusy(""); }
   };
 

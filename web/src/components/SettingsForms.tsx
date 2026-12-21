@@ -15,10 +15,10 @@ type Section = { id: string; title: string; desc: string; icon: React.ElementTyp
 
 /** The systems of a connection. Databricks (with its one Unity Catalog) is required; the rest are optional. */
 export const CONNECTION_SECTIONS: Section[] = [
-  { id: "databricks", title: "Databricks / Unity Catalog", desc: "The lineage works inside this one Unity Catalog: its tables and columns are read live from information_schema, never copied. Saved lineages are kept in the schema below. The token needs the sql, unity-catalog and pipelines scopes.", icon: Database, testable: true,
+  { id: "databricks", title: "Databricks / Unity Catalog", desc: "The lineage works inside this one Unity Catalog: its tables and columns are read live from information_schema, never copied. Saved lineages are kept in a fixed place in Databricks. The token needs the sql, unity-catalog and pipelines scopes.", icon: Database, testable: true,
     fields: [{ key: "DATABRICKS_HOST", label: "Workspace URL", help: "Base URL only; any /browse/... part is dropped on save." }, { key: "DATABRICKS_TOKEN", label: "Personal access token" },
       { key: "DATABRICKS_WAREHOUSE_ID", label: "SQL warehouse ID" }, { key: "LINEAGEIQ_CATALOG", label: "Unity Catalog", help: "The catalog this connection's lineage covers." },
-      { key: "LINEAGEIQ_SCHEMA", label: "Schema for saved lineages", help: "Blank = lineage_metadata." }] },
+      { key: "UC_SCHEMAS", label: "Schema", help: "Pick the schema by name. Blank = all schemas." }] },
   { id: "oracle", title: "Oracle (source)", desc: "Source system columns, so lineage reaches back to the source.", icon: Database, testable: true,
     fields: [{ key: "ORACLE_DSN", label: "DSN", help: "host:port/service" }, { key: "ORACLE_USER", label: "User" }, { key: "ORACLE_PASSWORD", label: "Password" }, { key: "ORACLE_SCHEMAS", label: "Schemas", help: "Comma-separated." }] },
   { id: "sourcedb", title: "Database (source)", desc: "Any SQL database: its schemas, tables, columns and keys are read through SQLAlchemy with a read-only account. Needs the engine's Python driver on the server.", icon: Database, testable: true,
@@ -27,14 +27,16 @@ export const CONNECTION_SECTIONS: Section[] = [
       { key: "SRCDB_URL", label: "Or a full SQLAlchemy URL", help: "Replaces the fields above, e.g. postgresql+psycopg2://user:pass@host/db" }] },
   { id: "powerbi", title: "Power BI (target)", desc: "Reports, semantic models and visuals.", icon: Database, testable: true,
     fields: [{ key: "PBI_TENANT_ID", label: "Azure tenant ID" }, { key: "PBI_CLIENT_ID", label: "App (client) ID" }, { key: "PBI_CLIENT_SECRET", label: "Client secret" },
-      { key: "PBI_WORKSPACES", label: "Workspace IDs", help: "Comma-separated; blank = all." }, { key: "PBI_COLLECTOR", label: "Collector", kind: "choice", help: "pbip reads a Power BI Project folder from disk, without Power BI access." },
-      { key: "PBIP_PATH", label: "PBIP folder", help: "Only for the pbip collector: the folder holding the .pbip file." }] },
+      { key: "PBI_WORKSPACES", label: "Workspace IDs", help: "Comma-separated; blank = all." }, { key: "PBI_COLLECTOR", label: "Collector", kind: "choice" }] },
   { id: "tableau", title: "Tableau (target)", desc: "Data sources (published or in workbooks), their fields and the Databricks columns they read, via the Metadata API. Read-only.", icon: Database, testable: true,
     fields: [{ key: "TABLEAU_SERVER", label: "Server URL", help: "e.g. https://10ax.online.tableau.com" }, { key: "TABLEAU_SITE", label: "Site", help: "The site's content URL; blank for the default site." },
       { key: "TABLEAU_PAT_NAME", label: "Personal access token name" }, { key: "TABLEAU_PAT_SECRET", label: "Personal access token secret" },
       { key: "TABLEAU_FILE", label: "Or a metadata file", help: "CSV/JSON export instead of a connection: container, table_name, column_name, data_type, source_table, source_column." }] },
-  { id: "other", title: "Other tool (target)", desc: "Any other BI or downstream tool (Looker, Qlik, MicroStrategy …), described in a metadata file.", icon: Database, testable: true,
+  { id: "other", title: "Other tool (target)", desc: "Any other BI or downstream tool: read live with the built-in MicroStrategy extractor, or described in a metadata file (Looker, Qlik …).", icon: Database, testable: true,
     fields: [{ key: "OTHER_SYSTEM_NAME", label: "System name", help: "Shown in the lineage, e.g. Looker." },
+      { key: "OTHER_COLLECTOR", label: "How it is read", kind: "choice", help: "file = a metadata file; microstrategy = connect to MicroStrategy." },
+      { key: "MSTR_URL", label: "MicroStrategy URL", help: "e.g. https://env.example.com/MicroStrategyLibrary" }, { key: "MSTR_USER", label: "User" }, { key: "MSTR_PASSWORD", label: "Password" },
+      { key: "MSTR_PROJECT_ID", label: "Project ID", help: "The project to read." }, { key: "MSTR_LOGIN_MODE", label: "Login mode", help: "1 = standard (default), 16 = LDAP …" },
       { key: "OTHER_METADATA_FILE", label: "Metadata file", help: "CSV or JSON, one row per column: container, table_name, column_name, data_type, source_table (catalog.schema.table), source_column." }] },
 ];
 
@@ -152,7 +154,7 @@ export function ConnectionForm({ id, onSaved, onDeleted, onCancel }: {
 }
 
 /** App-wide settings (all connections): the LLM and the matching thresholds, saved to .env. */
-export function AppSettingsPanel({ onSaved }: { onSaved: () => void }) {
+export function AppSettingsPanel({ onSaved }: { onSaved: () => void | Promise<void> }) {
   const cfg = useConfig();
   const [open, setOpen] = useState(false);
   const [doc, setDoc] = useState<SettingsDoc | null>(null);
@@ -172,7 +174,7 @@ export function AppSettingsPanel({ onSaved }: { onSaved: () => void }) {
       }
       await api.saveSettings(shown);
       const d = await api.settings(); setDoc(d); setVals(d.sections);
-      setMsg((m) => ({ ...m, [sec]: { ok: true, message: "Saved." } })); onSaved();
+      setMsg((m) => ({ ...m, [sec]: { ok: true, message: "Saved." } })); await onSaved();
     } catch (e) { setMsg((m) => ({ ...m, [sec]: { ok: false, message: String(e) } })); } finally { setBusy(""); }
   };
   const test = async (sec: string) => {

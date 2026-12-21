@@ -18,7 +18,11 @@ export function LineageViewer({ lineage, systems, version, onClose }: {
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [pick, setPick] = useState<number | null>(lineage.latest_version);
 
-  useEffect(() => { api.versions(lineage.lineage_id).then(setVersions).catch(() => setVersions([])); }, [lineage.lineage_id, version]);
+  useEffect(() => {
+    let live = true;
+    api.versions(lineage.lineage_id).then((v) => { if (live) setVersions(v); }).catch(() => { if (live) setVersions([]); });
+    return () => { live = false; };
+  }, [lineage.lineage_id, version]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", key);

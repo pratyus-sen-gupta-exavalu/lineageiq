@@ -10,7 +10,7 @@ import SearchLineagePage from "@/pages/SearchLineagePage";
  *  right searches objects by name: typing in it opens Search by object. */
 export default function LineageExplorerPage({ sub, setSub, doc, version, job, onStarted, onChange, goto, openId, onOpened }: {
   sub: string; setSub: (s: string) => void; doc: SessionsDoc | null; version: number; job: Job | undefined;
-  onStarted: (j: Job) => void; onChange: () => void; goto: (tab: string) => void; openId: string | null; onOpened: () => void;
+  onStarted: (j: Job) => void; onChange: () => void | Promise<void>; goto: (tab: string) => void; openId: string | null; onOpened: () => void;
 }) {
   const [q, setQ] = useState("");
   return (

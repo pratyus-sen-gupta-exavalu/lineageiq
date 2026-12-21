@@ -37,6 +37,7 @@ class LineageService:
     def __init__(self, cfg: Config | None = None, store=None, autoconnect: bool = True) -> None:
         self._lock = threading.RLock()
         self._cache: dict = {}
+        self._fresh_at = 0.0
         self.ui = ui_config.load()
         self.last_run: dict | None = None
         self.job: dict = {"state": "idle", "step": "", "progress": 0.0, "started": None, "finished": None, "error": ""}
@@ -106,7 +107,8 @@ class LineageService:
 
     def _read_live(self) -> None:
         """Databricks metadata is not copied: read it live from information_schema after every start."""
-        if self.store.cached("uc_columns"):
+        # already read this run (an empty frame left by the startup load of the stored tables does not count)
+        if self.store.cached("uc_columns") and len(self.store.read("uc_columns")):
             self.live = "ready"
             return
         self.live = "reading"
@@ -116,7 +118,9 @@ class LineageService:
             self._invalidate()
         except Exception as e:
             self.live = "error"
-            self.store_error = f"Reading Unity Catalog metadata: {e}"
+            hint = (" The identity of this connection needs SELECT on system.access.column_lineage and on the information_schema "
+                    "of the catalog, and USE CATALOG / USE SCHEMA.") if any(w in str(e).lower() for w in ("permission", "privilege", "denied", "not authorized", "insufficient")) else ""
+            self.store_error = f"Reading Unity Catalog metadata: {e}{hint}"
 
     def _background_sync(self) -> None:
         """Wake the warehouse, create missing tables, then pull anything changed in Databricks meanwhile."""
@@ -150,11 +154,10 @@ class LineageService:
         c = self.cfg
         configured = {
             "databricks": bool(c.warehouse_id and __import__("os").environ.get("DATABRICKS_HOST")),
-            "oracle": c.has_source, "powerbi": bool(c.pbi_client_id or (c.pbi_collector == "fabric" and c.pbi_workspaces)
-                                         or (c.pbi_collector == "pbip" and c.pbip_path)),
+            "oracle": c.has_source, "powerbi": bool(c.pbi_client_id or (c.pbi_collector == "fabric" and c.pbi_workspaces)),
             "llm": c.llm_provider != "heuristic",
             "tableau": bool(c.tableau_server and c.tableau_pat_name or c.tableau_file),
-            "other": bool(c.other_file),
+            "other": bool(c.other_file or c.mstr_url),
         }
         has = self.has_data() if not self.loading else False
         if c.mode == "demo":
@@ -310,7 +313,19 @@ class LineageService:
         undecided = ~sug.suggested_status.isin([S.ACCEPTED, S.REJECTED])
         return sug[undecided & ((sug.suggested_status == S.REVIEW) | (sug.selected.astype(str) != "true"))]
 
+    def _fresh(self) -> None:
+        """Saved lineage is shared: other people can save meanwhile, so look again at Databricks (at most every 20 s)."""
+        if self.cfg.mode == "demo" or not self.connected or time.time() - self._fresh_at < 20:
+            return
+        self._fresh_at = time.time()
+        try:
+            if PL._refresh_shared(self.store):
+                self._invalidate()
+        except Exception:  # the warehouse is busy or asleep: keep showing what is loaded
+            pass
+
     def versions(self, lineage_id: str | None = None) -> list[dict]:
+        self._fresh()
         d = self.store.read_many(["lineage_versions", "lineage_registry"])
         v = SS.frame(d["lineage_versions"], "lineage_versions")
         known = SS.lineages(d["lineage_registry"], v, self._pairs_cfg())
@@ -336,12 +351,13 @@ class LineageService:
         need = {S.SOURCE: "oracle", "Power BI": "powerbi", "Tableau": "tableau", self.cfg.other_name: "other"}
         ok = lambda x: self.cfg.mode == "demo" or conf.get(need.get(x, ""), True)  # noqa: E731
         hub = P.HUB
-        src = [{"system": p["source"], "configured": ok(p["source"])} for p in self._pairs_cfg() if p["target"] == hub]
-        tgt = [{"system": p["target"], "configured": ok(p["target"])} for p in self._pairs_cfg() if p["source"] == hub]
+        src = [{"system": p["source"], "configured": ok(p["source"])} for p in self._pairs_cfg() if p["target"] == hub and p["source"] != hub]
+        tgt = [{"system": p["target"], "configured": ok(p["target"])} for p in self._pairs_cfg() if p["source"] == hub and p["target"] != hub]
         return src, tgt
 
     def lineages(self) -> list[dict]:
         """The connection's lineages (not deleted), newest first, with their latest version."""
+        self._fresh()
         d = self.store.read_many(["lineage_versions", "lineage_registry", "lineage_sessions"])
         known = SS.lineages(d["lineage_registry"], d["lineage_versions"], self._pairs_cfg())
         sess = SS.open_session(d["lineage_sessions"])
@@ -377,6 +393,10 @@ class LineageService:
         for x in self.lineages():
             if x["latest_version"]:
                 gone += SS.drift(sg[sg.version.astype(str) == str(x["latest_version"])], self._names())
+        if self.cfg.mode != "demo" and self.live != "ready":
+            gone = []  # Unity Catalog metadata is still being read: nothing can be called missing yet
+        keep = {x.lower() for x in self.cfg.uc_schemas}   # columns of schemas the connection is not set to read are out of scope, not missing
+        gone = [n for n in gone if not (keep and n.startswith("uc:") and n[3:].split(".")[1:2] and n[3:].split(".")[1].lower() not in keep)]
         return {"session": self._session_doc(sess, d["lineage_mapping_groups"]) if sess else None,
                 "lineages": self.lineages(), "latest_version": SS.latest_version(d["lineage_versions"]),
                 "sources": sources, "targets": targets, "drift": sorted(set(gone)), "systems": self.system_details(),
@@ -689,17 +709,18 @@ class LineageService:
     def effective_settings(self) -> dict[str, str]:
         """What each setting is actually using right now (saved value, environment, or built-in default)."""
         c = self.cfg
-        return {"LINEAGEIQ_MODE": c.mode, "LINEAGEIQ_CATALOG": c.catalog, "LINEAGEIQ_SCHEMA": c.schema,
+        return {"LINEAGEIQ_MODE": c.mode, "LINEAGEIQ_CATALOG": c.uc_catalogs[0] if c.uc_catalogs else c.catalog, "LINEAGEIQ_SCHEMA": c.schema,
                 "UC_CATALOGS": ",".join(c.uc_catalogs), "DATABRICKS_WAREHOUSE_ID": c.warehouse_id,
                 "LLM_PROVIDER": c.llm_provider, "LLM_MODEL": c.llm_model, "AUTO_THRESHOLD": f"{c.auto_threshold:.2f}",
                 "REVIEW_THRESHOLD": f"{c.review_threshold:.2f}", "SAMPLE_MATCHING": "on" if c.sample_matching else "off",
                 "SAMPLE_ROWS": str(c.sample_rows), "PBI_COLLECTOR": c.pbi_collector}
 
     def config(self) -> dict:
-        from .collectors.sqlsource import ENGINES
+        from .collectors.sqlsource import ENGINES, OTHER_SQL
 
         return {**self.ui, "levels": {"table": "Object (table) level", "column": "Column level"},
-                "source_databases": [{"id": "oracle", "label": "Oracle"}] + [{"id": k, "label": v[0]} for k, v in ENGINES.items()]}
+                "source_databases": [{"id": "oracle", "label": "Oracle"}] + [{"id": k, "label": v[0]} for k, v in ENGINES.items()]
+                + [{"id": OTHER_SQL, "label": "Other SQL database (by URL)"}]}
 
     def dashboard(self, version: int | None = None) -> dict:
         def build():
@@ -905,7 +926,9 @@ class LineageService:
                 pass
             if c.tableau_server or c.tableau_file:
                 out["Tableau"] = c.tableau_site or c.tableau_server.split("//")[-1].split("/")[0] or Path(c.tableau_file).name
-            if c.other_file:
+            if c.other_collector == "microstrategy" and c.mstr_url:
+                out[c.other_name] = c.mstr_url.split("//")[-1].split("/")[0]
+            elif c.other_file:
                 out[c.other_name] = Path(c.other_file).name
             return out
         return self._cached(("sysdetail",), build)

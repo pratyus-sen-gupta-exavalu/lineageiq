@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 
-from .schema import APPEND_KEY, APPEND_ONLY, DOUBLE_COLUMNS, LIVE_ONLY, TABLES, col_type, ddl
+from .schema import APPEND_KEY, APPEND_ONLY, DOUBLE_COLUMNS, LIVE_ONLY, TABLES, col_type, ddl, table_name
 
 
 class _Bulk:
@@ -67,10 +67,10 @@ class DatabricksStore(_Bulk):
     opened per thread and reused (opening one costs more than most queries).
     """
 
-    def __init__(self, catalog: str, schema: str, warehouse_id: str) -> None:
+    def __init__(self, catalog: str, schema: str, warehouse_id: str, owner: str = "") -> None:
         from databricks.sdk.core import Config as SdkConfig
 
-        self.catalog, self.schema, self.warehouse_id = catalog, schema, warehouse_id
+        self.catalog, self.schema, self.warehouse_id, self.owner = catalog, schema, warehouse_id, owner
         self._cfg = SdkConfig()
         self._local = threading.local()
 
@@ -96,12 +96,12 @@ class DatabricksStore(_Bulk):
                 return fn(cur)
 
     def _fq(self, name: str) -> str:
-        return f"`{self.catalog}`.`{self.schema}`.`{name}`"
+        return f"`{self.catalog}`.`{self.schema}`.`{table_name(name, self.owner)}`"
 
     def ensure_schema(self) -> None:
         """Create the schema and any missing tables. One SHOW TABLES when everything exists already
         (running ~20 CREATE ... IF NOT EXISTS statements one by one took ~8 s on every connect)."""
-        stmts = ddl(self.catalog, self.schema)
+        stmts = ddl(self.catalog, self.schema, self.owner)
 
         def go(cur):
             try:
@@ -110,7 +110,7 @@ class DatabricksStore(_Bulk):
             except Exception:  # schema does not exist yet
                 have = None
             names = [n for n in TABLES if n not in LIVE_ONLY]
-            todo = stmts if have is None else [st for n, st in zip(names, stmts[1:]) if n.lower() not in have]
+            todo = stmts if have is None else [st for n, st in zip(names, stmts[1:]) if table_name(n, self.owner).lower() not in have]
             for stmt in todo:
                 cur.execute(stmt)
             for n in sorted(LIVE_ONLY & (have or set())):  # Databricks metadata is read live, never copied
@@ -122,7 +122,8 @@ class DatabricksStore(_Bulk):
                 for t, c in cur.fetchall():
                     cols.setdefault(t, set()).add(c)
                 for n in names:
-                    miss = [c for c in TABLES[n] if n.lower() in cols and c.lower() not in cols[n.lower()]]
+                    phys = table_name(n, self.owner).lower()
+                    miss = [c for c in TABLES[n] if phys in cols and c.lower() not in cols[phys]]
                     if miss:
                         cur.execute(f"ALTER TABLE {self._fq(n)} ADD COLUMNS ("
                                     + ", ".join(f"`{c}` {col_type(c)}" for c in miss) + ")")
@@ -487,6 +488,21 @@ class CachedStore:
                     self._cache[n], self._fp[n] = remote, fp
                     changed.append(n)
             self.mirror.write(n, remote)
+        return changed
+
+    def refresh(self, names) -> list[str]:
+        """Re-read tables from the inner store: other people may have added rows (saved lineage is shared).
+        Returns the names whose rows changed."""
+        changed = []
+        for n in names:
+            if n in LIVE_ONLY or n in self.pending_writes:
+                continue
+            remote = _normalise(n, self._inner_read(n))
+            fp = _fingerprint(remote)
+            with self._lock:
+                if self._fp.get(n) != fp:
+                    self._cache[n], self._fp[n] = remote, fp
+                    changed.append(n)
         return changed
 
     def invalidate(self) -> None:

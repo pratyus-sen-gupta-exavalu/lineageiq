@@ -10,3 +10,14 @@ openai
 msal
 requests
 oracledb
+mstrio-py
+certifi
+httpx
+cryptography
+# the SQLAlchemy line keeps the database drivers below compatible; add the driver of any other source database here
+sqlalchemy>=2.0,<2.1
+psycopg2-binary
+pymysql
+pymssql
+snowflake-sqlalchemy
+sqlalchemy-redshift

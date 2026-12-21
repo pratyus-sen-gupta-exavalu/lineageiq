@@ -1,8 +1,8 @@
 """Collectors fill the raw metadata tables.
 
 A collector is anything with `collect() -> dict[str, DataFrame]` whose keys are table names
-from `lineageiq.schema.TABLES`. To reuse an existing extractor (for example Source IQ's Power BI
-code), wrap it in a small class with that method and register it in `pipeline.default_collectors`.
+from `lineageiq.schema.TABLES`. To add another extractor, wrap it in a small class with that
+method and register it in `pipeline.default_collectors`.
 """
 
 from __future__ import annotations

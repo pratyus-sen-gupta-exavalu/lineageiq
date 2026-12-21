@@ -1,3 +1,5 @@
+import { activity } from "./activity";
+
 export type Level = "table" | "column";
 export type Direction = "upstream" | "downstream" | "both";
 
@@ -106,10 +108,21 @@ export interface ConnectionSummary {
 export interface ConnectionsDoc { connections: ConnectionSummary[]; active: string; mask: string; secrets: string[]; sections: Record<string, string[]> }
 export interface ConnectionDoc extends ConnectionSummary { sections: Record<string, Record<string, string>> }
 
+// the app polls these while it loads or a job runs: they are not something the user is waiting for
+const background = (url: string, init?: RequestInit) => /^\/api\/(status|refresh|health)(\?|$)/.test(url) && (!init?.method || init.method === "GET");
+
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(base + url, init);
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-  return r.json();
+  const quiet = background(url, init);
+  const change = !!init?.method && init.method !== "GET";
+  if (!quiet) activity.begin();
+  let ok = false;
+  try {
+    const r = await fetch(base + url, init);
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    const out = await r.json();
+    ok = true;
+    return out;
+  } finally { if (!quiet) activity.end(ok && change); }
 }
 
 export const api = {
@@ -147,6 +160,8 @@ export const api = {
   updateConnection: (id: string, name: string, values: Record<string, string>) => j<{ changed: string[] }>(`/api/connections/${id}`, json({ name, values }, "PUT")),
   deleteConnection: (id: string) => j(`/api/connections/${id}`, { method: "DELETE" }),
   activateConnection: (id: string) => j<{ active: string; status: Info }>(`/api/connections/${id}/activate`, { method: "POST" }),
+  connectionSchemas: (values: Record<string, string>, id?: string) =>
+    j<{ schemas: string[] }>(`/api/connections/schemas${id ? `?connection=${id}` : ""}`, json({ values })),
   testConnection: (section: string, values: Record<string, string>, id?: string) =>
     j<TestResult>(`/api/connections/test/${section}${id ? `?connection=${id}` : ""}`, json({ values })),
   sessionMap: (sid: string, pid: string) => j<SessionMap>(`/api/sessions/${sid}/pairs/${pid}`),

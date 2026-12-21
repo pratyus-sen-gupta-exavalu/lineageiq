@@ -11,3 +11,10 @@ web/node_modules/
 # saved connections (contain secrets)
 connections/
 .env.before-connections
+
+# automated tests: kept locally, not uploaded
+tests/
+requirements-dev.txt
+
+# per-user files of a shared deployment (saved connections, secrets)
+.lineageiq_users/

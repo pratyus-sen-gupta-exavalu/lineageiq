@@ -132,14 +132,20 @@ def col_type(c: str) -> str:
     return "DOUBLE" if c in DOUBLE_COLUMNS else "STRING"
 
 
-def ddl(catalog: str, schema: str) -> list[str]:
+def table_name(name: str, owner: str = "") -> str:
+    """The table a name is stored in. Saved lineage (the append-only tables) is shared by everybody who uses the schema;
+    every other table (drafts, mappings, edits, collected metadata) is the private working copy of one user (owner)."""
+    return name if not owner or name in APPEND_ONLY else f"{name}__{owner}"
+
+
+def ddl(catalog: str, schema: str, owner: str = "") -> list[str]:
     stmts = [f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`"]
     for name, cols in TABLES.items():
         if name in LIVE_ONLY:
             continue
         col_sql = ", ".join(f"`{c}` {col_type(c)}" for c in cols)
         props = " TBLPROPERTIES ('delta.appendOnly' = 'true')" if name in APPEND_ONLY else ""
-        stmts.append(f"CREATE TABLE IF NOT EXISTS `{catalog}`.`{schema}`.`{name}` ({col_sql}){props}")
+        stmts.append(f"CREATE TABLE IF NOT EXISTS `{catalog}`.`{schema}`.`{table_name(name, owner)}` ({col_sql}){props}")
     return stmts
 
 

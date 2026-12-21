@@ -12,6 +12,8 @@ import os
 import re
 from pathlib import Path
 
+from . import guard
+from . import secrets_box as SB
 from . import settings as ST
 
 SECTIONS = ["databricks", "oracle", "sourcedb", "powerbi", "tableau", "other"]
@@ -37,14 +39,15 @@ def _read(path: Path) -> dict[str, str]:
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, _, v = line.partition("=")
-                vals[k.strip()] = v.strip()
+                k, v = k.strip(), v.strip()
+                vals[k] = SB.unseal(v) if k in ST.SECRETS else v
     return vals
 
 
 def _write(path: Path, vals: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     body = "# LineageIQ connection (secrets: keep this file private)\n" + "".join(
-        f"{k}={vals[k]}\n" for k in [NAME, *KEYS] if vals.get(k, "") != "")
+        f"{k}={SB.seal(vals[k]) if k in ST.SECRETS else vals[k]}\n" for k in [NAME, *KEYS] if vals.get(k, "") != "")
     tmp = path.with_suffix(".tmp")
     tmp.write_text(body, encoding="utf-8")
     tmp.replace(path)
@@ -70,9 +73,9 @@ def _summary(cid: str, v: dict[str, str]) -> dict:
             "catalog": v.get("LINEAGEIQ_CATALOG", ""), "schema": v.get("LINEAGEIQ_SCHEMA", "") or "lineage_metadata",
             "warehouse_id": v.get("DATABRICKS_WAREHOUSE_ID", ""),
             "systems": {"oracle": bool(v.get("ORACLE_DSN")), "sourcedb": bool(v.get("SRCDB_URL") or v.get("SRCDB_HOST")),
-                        "powerbi": bool(v.get("PBI_CLIENT_ID") or v.get("PBI_WORKSPACES") or v.get("PBIP_PATH")),
+                        "powerbi": bool(v.get("PBI_CLIENT_ID") or v.get("PBI_WORKSPACES")),
                         "tableau": bool(v.get("TABLEAU_SERVER") and v.get("TABLEAU_PAT_NAME") or v.get("TABLEAU_FILE")),
-                        "other": bool(v.get("OTHER_METADATA_FILE"))}}
+                        "other": bool(v.get("OTHER_METADATA_FILE") or v.get("MSTR_URL"))}}
 
 
 def list_all() -> list[dict]:
@@ -102,6 +105,7 @@ def _clean(updates: dict[str, str], old: dict[str, str]) -> dict[str, str]:
         if k in ST.SECRETS and val == ST.MASK:
             continue  # unchanged
         out[k] = ST.base_host(val) if k == "DATABRICKS_HOST" and val else val
+    guard.check(out)  # a shared deployment refuses files and hosts only the server could reach
     return out
 
 
@@ -155,6 +159,7 @@ def clear() -> None:
 def apply(cid: str) -> None:
     """Put the connection's values into the environment (keys it does not set are cleared)."""
     v = values(cid)
+    guard.check(v)
     for k in KEYS:
         if v.get(k):
             os.environ[k] = v[k]
@@ -172,6 +177,11 @@ def test(section: str, updates: dict[str, str], cid: str | None = None) -> dict:
     """Test one system of a saved connection (cid) or of a new one (unsaved values only)."""
     base = values(cid) if cid else {}
     return ST.test_connection(section, updates, base=base)
+
+
+def schemas(updates: dict[str, str], cid: str | None = None) -> list[str]:
+    """Schema names of the Unity Catalog of a saved connection (cid) or of unsaved form values."""
+    return ST.list_schemas(updates, base=values(cid) if cid else {})
 
 
 def migrate_env() -> str:

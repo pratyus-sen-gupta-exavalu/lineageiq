@@ -9,21 +9,24 @@ import os
 import re
 from pathlib import Path
 
+from . import guard
+from . import secrets_box as SB
+
 ENV_PATH = Path(os.environ.get("LINEAGEIQ_ENV_FILE", Path(__file__).resolve().parent.parent / ".env"))
 
 # section -> keys the UI may read and write; secrets are never returned in clear
 SECTIONS: dict[str, list[str]] = {
     "llm": ["LLM_PROVIDER", "LLM_MODEL", "GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"],
-    "databricks": ["DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_WAREHOUSE_ID", "LINEAGEIQ_CATALOG", "LINEAGEIQ_SCHEMA"],
-    "oracle": ["ORACLE_DSN", "ORACLE_USER", "ORACLE_PASSWORD", "ORACLE_SCHEMAS", "INGESTION_MAPPING_FILE"],
-    "sourcedb": ["SRCDB_ENGINE", "SRCDB_HOST", "SRCDB_PORT", "SRCDB_DATABASE", "SRCDB_USER", "SRCDB_PASSWORD", "SRCDB_SCHEMAS", "SRCDB_URL", "INGESTION_MAPPING_FILE"],
-    "powerbi": ["PBI_TENANT_ID", "PBI_CLIENT_ID", "PBI_CLIENT_SECRET", "PBI_WORKSPACES", "PBI_COLLECTOR", "PBIP_PATH"],
+    "databricks": ["DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_WAREHOUSE_ID", "LINEAGEIQ_CATALOG", "UC_SCHEMAS"],
+    "oracle": ["ORACLE_DSN", "ORACLE_USER", "ORACLE_PASSWORD", "ORACLE_SCHEMAS"],
+    "sourcedb": ["SRCDB_ENGINE", "SRCDB_HOST", "SRCDB_PORT", "SRCDB_DATABASE", "SRCDB_USER", "SRCDB_PASSWORD", "SRCDB_SCHEMAS", "SRCDB_URL"],
+    "powerbi": ["PBI_TENANT_ID", "PBI_CLIENT_ID", "PBI_CLIENT_SECRET", "PBI_WORKSPACES", "PBI_COLLECTOR"],
     "tableau": ["TABLEAU_SERVER", "TABLEAU_SITE", "TABLEAU_PAT_NAME", "TABLEAU_PAT_SECRET", "TABLEAU_FILE"],
-    "other": ["OTHER_SYSTEM_NAME", "OTHER_METADATA_FILE"],
+    "other": ["OTHER_SYSTEM_NAME", "OTHER_COLLECTOR", "OTHER_METADATA_FILE", "MSTR_URL", "MSTR_USER", "MSTR_PASSWORD", "MSTR_PROJECT_ID", "MSTR_LOGIN_MODE"],
     "matching": ["AUTO_THRESHOLD", "REVIEW_THRESHOLD", "SAMPLE_MATCHING", "SAMPLE_ROWS", "SAMPLE_EXCLUDE"],
 }
 SECRETS = {"GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "DATABRICKS_TOKEN", "ORACLE_PASSWORD", "PBI_CLIENT_SECRET",
-           "TABLEAU_PAT_SECRET", "SRCDB_PASSWORD", "SRCDB_URL"}
+           "TABLEAU_PAT_SECRET", "SRCDB_PASSWORD", "SRCDB_URL", "MSTR_PASSWORD"}
 ALLOWED = {k for keys in SECTIONS.values() for k in keys}
 MASK = "••••••••"
 
@@ -41,18 +44,20 @@ def read_env() -> dict[str, str]:
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, _, v = line.partition("=")
-                vals[k.strip()] = v.strip()
+                k, v = k.strip(), v.strip()
+                vals[k] = SB.unseal(v) if k in SECRETS else v
     return vals
 
 
 def write_env(updates: dict[str, str]) -> None:
     text = ENV_PATH.read_text(encoding="utf-8") if ENV_PATH.exists() else ""
     for key, val in updates.items():
+        stored = SB.seal(val) if key in SECRETS else val  # secrets are encrypted in the file, plain in the process
         pattern = re.compile(rf"^({re.escape(key)}\s*=).*$", re.MULTILINE)
         if pattern.search(text):
-            text = pattern.sub(lambda m, v=val: m.group(1) + v, text)
+            text = pattern.sub(lambda m, v=stored: m.group(1) + v, text)
         else:
-            text += ("" if text.endswith("\n") or not text else "\n") + f"{key}={val}\n"
+            text += ("" if text.endswith("\n") or not text else "\n") + f"{key}={stored}\n"
         os.environ[key] = val
     ENV_PATH.write_text(text, encoding="utf-8")
 
@@ -94,10 +99,29 @@ def _merged(section: str, overrides: dict[str, str], base: dict[str, str] | None
     return vals
 
 
+def list_schemas(overrides: dict[str, str] | None = None, base: dict[str, str] | None = None) -> list[str]:
+    """The schemas of the connection's Unity Catalog, by name, for the schema picker (system schemas and the app's own
+    storage schema are left out)."""
+    from databricks import sql as dbsql
+
+    v = _merged("databricks", overrides or {}, base)
+    guard.check(v)
+    cat = v.get("LINEAGEIQ_CATALOG", "")
+    if not (v["DATABRICKS_HOST"] and v["DATABRICKS_TOKEN"] and v["DATABRICKS_WAREHOUSE_ID"] and cat):
+        raise ValueError("Enter the workspace URL, token, SQL warehouse ID and Unity Catalog first.")
+    own = os.environ.get("LINEAGEIQ_SCHEMA", "") or "lineage_metadata"
+    with dbsql.connect(server_hostname=base_host(v["DATABRICKS_HOST"]).replace("https://", ""),
+                       http_path=f"/sql/1.0/warehouses/{v['DATABRICKS_WAREHOUSE_ID']}", access_token=v["DATABRICKS_TOKEN"]) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT schema_name FROM `{cat}`.information_schema.schemata ORDER BY schema_name")
+        names = [r[0] for r in cur.fetchall()]
+    return [n for n in names if n.lower() not in ("information_schema", "default", own.lower())]
+
+
 def test_connection(section: str, overrides: dict[str, str] | None = None, base: dict[str, str] | None = None) -> dict:
     """Try a connection with saved values plus any unsaved form values. Returns {ok, message}."""
     v = _merged(section, overrides or {}, base)
     try:
+        guard.check(v)
         if section == "llm":
             prov = v["LLM_PROVIDER"] or "groq"
             model = v["LLM_MODEL"] or LLM_MODEL_DEFAULTS.get(prov, "")
@@ -152,11 +176,6 @@ def test_connection(section: str, overrides: dict[str, str] | None = None, base:
 
             with oracledb.connect(user=v["ORACLE_USER"], password=v["ORACLE_PASSWORD"], dsn=v["ORACLE_DSN"]) as conn:
                 return {"ok": True, "message": f"Connected: Oracle {conn.version}"}
-        if section == "powerbi" and v.get("PBI_COLLECTOR") == "pbip":
-            from .collectors.pbip import PbipCollector
-
-            n = len(PbipCollector(v.get("PBIP_PATH", "")).collect()["pbi_dataset"])
-            return {"ok": n > 0, "message": f"{n} semantic model(s) found in the PBIP folder."}
         if section == "powerbi" and not v.get("PBI_CLIENT_ID"):
             import requests
 
@@ -192,6 +211,17 @@ def test_connection(section: str, overrides: dict[str, str] | None = None, base:
             site = tc.sign_in()
             tc.sign_out()
             return {"ok": True, "message": f"Signed in to Tableau site '{site or 'Default'}'."}
+        if section == "other" and v.get("OTHER_COLLECTOR") == "microstrategy":
+            from .collectors.microstrategy import list_projects
+
+            name = v.get("OTHER_SYSTEM_NAME") or "MicroStrategy"
+            if not (v.get("MSTR_URL") and v.get("MSTR_USER") and v.get("MSTR_PASSWORD")):
+                return {"ok": False, "message": "Enter the MicroStrategy URL, user and password."}
+            projects = list_projects(v["MSTR_URL"], v["MSTR_USER"], v["MSTR_PASSWORD"], v.get("MSTR_LOGIN_MODE") or "1")
+            pid = v.get("MSTR_PROJECT_ID", "")
+            if pid and pid not in {p["id"] for p in projects} and pid not in {p["name"] for p in projects}:
+                return {"ok": False, "message": f"Signed in, but project '{pid}' was not found. Projects: " + ", ".join(p["name"] for p in projects)}
+            return {"ok": True, "message": f"{name}: signed in; {len(projects)} project(s): " + ", ".join(p["name"] for p in projects[:8])}
         if section == "other":
             from .collectors.bi_file import BIFileCollector
 

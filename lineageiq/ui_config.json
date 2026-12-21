@@ -107,19 +107,20 @@
   "fallback_color": "#64748b",
   "setting_choices": {
     "LINEAGEIQ_MODE": [
-      "databricks",
-      "demo"
+      "databricks"
     ],
     "PBI_COLLECTOR": [
       "native",
-      "sourceiq",
-      "sourceiq-json",
-      "pbip",
+      "extractor",
       "fabric"
     ],
     "SAMPLE_MATCHING": [
       "off",
       "on"
+    ],
+    "OTHER_COLLECTOR": [
+      "file",
+      "microstrategy"
     ]
   },
   "setting_ranges": {
@@ -167,6 +168,29 @@
       "target": "Other",
       "label": "Databricks → Other",
       "description": "Any other BI or downstream tool, described in a metadata file (Settings → Other system)."
+    },
+    {
+      "id": "databricks-databricks",
+      "source": "Databricks",
+      "target": "Databricks",
+      "label": "Databricks → Databricks",
+      "description": "Unity Catalog tables that feed other Unity Catalog tables (a table built from another). Declared Unity Catalog lineage is suggested."
     }
+  ],
+  "bi_tools": [
+    "MicroStrategy",
+    "Looker",
+    "Qlik Sense",
+    "Metabase",
+    "Apache Superset",
+    "Sigma",
+    "ThoughtSpot",
+    "Domo",
+    "IBM Cognos",
+    "SSRS",
+    "Amazon QuickSight",
+    "Mode",
+    "Redash",
+    "Grafana"
   ]
 }

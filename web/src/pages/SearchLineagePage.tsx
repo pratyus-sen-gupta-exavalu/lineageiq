@@ -40,13 +40,18 @@ export default function SearchLineagePage({ doc, version, q, setQ }: { doc: Sess
   const saved = (doc?.lineages ?? []).filter((l) => l.versions > 0);
 
   useEffect(() => {
+    let live = true;
     setPick(null);
-    Promise.all([api.nodes("table", "", scope), api.nodes("column", "", scope)]).then(([t, c]) =>
-      setAll([...t.map((x) => ({ ...x, level: "table" as const })), ...c.map((x) => ({ ...x, level: "column" as const }))])).catch(() => setAll([]));
+    Promise.all([api.nodes("table", "", scope), api.nodes("column", "", scope)]).then(([t, c]) => {
+      if (live) setAll([...t.map((x) => ({ ...x, level: "table" as const })), ...c.map((x) => ({ ...x, level: "column" as const }))]);
+    }).catch(() => { if (live) setAll([]); });
+    return () => { live = false; };
   }, [version, lineage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!pick) { setTrace(null); return; }
-    api.trace(pick.id, pick.level, direction, review, scope).then((t) => { setTrace(t); setEdge(null); }).catch(() => setTrace(null));
+    let live = true;
+    api.trace(pick.id, pick.level, direction, review, scope).then((t) => { if (live) { setTrace(t); setEdge(null); } }).catch(() => { if (live) setTrace(null); });
+    return () => { live = false; };
   }, [pick, direction, review, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // object types present, tables first, then columns, then the rest alphabetically
